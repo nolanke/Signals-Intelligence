@@ -23,16 +23,18 @@ FOLDER = os.environ.get("RADIO_LOG") or os.path.join(
 USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK = 1, 0, 2, 3, 4, 5            # modes in src/monitor.h
 CHANNELS = [("SSB", 144.300, "SSB calling, upper sideband"), ("S-EMG", 144.525, "Local emergency simplex")]
 CHANNELS += [("S%d" % (8 + i), round(145.2 + i * 0.025, 3),
-              "Calling channel" if i == 12 else "Simplex") for i in range(15)]
+              "Calling channel" if i == 12 else "Simplex, net of the North Dublin Radio Club" if i == 15 else "Simplex") for i in range(16)]
 CHANNELS.insert(3, ("V17", 145.2125, "EI2MOG Dundalk Amateur Radio Society"))        # between S8 and S9: busy here
+CHANNELS.insert(7, ("V23", 145.2875, "EI2AIR Dunshaughlin, EchoLink"))
 # Repeater outputs: all on each frequency in the list of irts.ie, 28/11/2026. The link of EI2TKR and EI2SBR: from the user.
 CHANNELS += [("RV48", 145.6, "EI2TRR Three Rock / EI2TGR Kiltimagh / GB3LY Limavady"), ("RV49", 145.6125, "EI2CYR Castleblaney"),
              ("RV50", 145.625, "EI2KMR Killeenadeema"),
              ("RV52", 145.65, "EI2DBR Devil's Bit"), ("RV54", 145.675, "EI2CCR Clermont Cairn / EI2HHR Helvick Head"),
              ("RV56", 145.7, "EI2TKR Truskmore, linked to EI2SBR / EI2MLR Co. Kilkenny"),
-             ("RV59", 145.7375, "GB3CP Fermanagh"),
+             ("RV58", 145.725, "EI2REG Ardagh / GB3NI Belfast"), ("RV59", 145.7375, "GB3CP Fermanagh"),
              ("RV60", 145.75, "EI2MGR Mullaghanish / EI2JPG Barnesmore Gap (C4FM)"), ("RV61", 145.7625, "EI2KPR Kippure"),
-             ("RV62", 145.775, "EI2SBR Sliabh Bán, Shannon Basin Radio Club, linked to EI2TKR / GB3WT Omagh")]
+             ("RV62", 145.775, "EI2SBR Sliabh Bán, Shannon Basin Radio Club, linked to EI2TKR / GB3WT Omagh"),
+             ("ISS-V", 145.8, "Voice and pictures (SSTV) from the International Space Station")]
 SSB = 0                                             # index of the one USB channel
 SSB_LATE = 243                                      # blocks: core 4 looks ahead to tune it (SB_AFTER in src/rxlink.h)
 
@@ -49,7 +51,7 @@ def bin_of(mhz):
 
 
 BINS = [bin_of(c[1]) for c in CHANNELS]
-# CENTRE is chosen so that no channel is the mirror of another (see Slip).
+# Mirrors of each other (see Slip): S12 and APRS, S23 and S-EMG, ISS-V and SSB. No CENTRE avoids all; is_leak() in monitor.c helps.
 APRS = ("APRS", 144.8, "1200 baud packet, decoded on DSP core 1")
 FT8 = ("FT8", 144.174, "FT8, decoded on DSP core 2")
 CW = ("CW", 144.05, "CW calling, Morse decoded on DSP core 3")

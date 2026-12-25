@@ -169,18 +169,18 @@ No `login.json`: no password.
 
 ## How the monitor decides
 
-- Channels, by the user's choice (2026-12-24): 25 kHz spacing, S8-S22
-  (145.200-145.550, S20 = 145.500), 144.525, the outputs of
-  RV48, RV49, RV50, RV52, RV54, RV56, RV59, RV60, RV61 and RV62 (145.600-145.775; RV50, 145.625, and
-  RV59, 145.7375, added 2026-12-25; RV56 and
+- Channels, by the user's choice (2026-12-24): 25 kHz spacing, S8-S23
+  (145.200-145.575, S20 = 145.500), 144.525, the outputs of
+  RV48, RV49, RV50, RV52, RV54, RV56, RV58, RV59, RV60, RV61 and RV62 (145.600-145.775; RV56 and
   RV62 are linked and carry the same audio; names from the list of irts.ie, 28/11/2026), V17 (145.2125, EI2MOG Dundalk
-  Amateur Radio Society), and USB on 144.300. Dongle centre 145.050 MHz, 2.4 MS/s.
+  Amateur Radio Society), V23 (145.2875, EI2AIR Dunshaughlin, EchoLink), ISS-V (145.800, voice and SSTV pictures of
+  the space station, as sound only) and USB on 144.300. RV50, RV58, RV59, V23, S23 and ISS-V: since 2026-12-25. Dongle centre 145.050 MHz, 2.4 MS/s.
 - Dongle gain 36 dB, since 2026-12-25; 25 before. At 25 its own noise hid weak signals: from 25 to 36 the
   noise rises by 7 dB, a signal by 11 (EI4FNB: 14 dB over the noise, then 18). Above 36 little more is won.
   Levels are therefore 11 dB higher than in older recordings. The strongest repeater comes in at -17 dB, nothing clipped.
 - The filter bank still has 12.5 kHz steps and 17 kHz wide filters. All 192
   steps are measured: if the signal is stronger on the next step, the channel
-  stays shut, so of RV48/RV49/RV50 or RV59/RV60/RV61/RV62 only the stronger is recorded. Signals on other 12.5 kHz channels are therefore not recorded.
+  stays shut, so of RV48/RV49/RV50, RV58/RV59/RV60/RV61/RV62 or S11/V23/S12 only the stronger is recorded. Signals on other 12.5 kHz channels are therefore not recorded.
 - The dongle's stream sometimes loses an odd number of bytes. I and Q are then
   swapped until the next slip and signals appear mirrored about the centre (V17 on
   144.8875, RV62 on 144.525: seen 2026-12-24). `twin_block()` in `monitor.c` counts the
@@ -188,7 +188,9 @@ No `login.json`: no password.
   `radiolog.py` then drops one byte, within about 0.5 s of a signal. Blocks with a step
   above -21 dB do not count: 144.950 (local, -7 dB) overloads the dongle, which mirrors it
   in a good stream too. Until then two rules help: a channel stays shut if its mirror
-  frequency is 3 dB stronger, and the centre is where no channel mirrors another.
+  frequency is 3 dB stronger; and if two channels on the list mirror each other (S12 and APRS, S23 and S-EMG, ISS-V and
+  SSB), neither FM channel opens while they carry one signal (`m_image`). Before that APRS opened S12, 2026-12-25. No other
+  centre is free of such pairs. Images of strong signals still show in the list of active frequencies: 144.325 is RV62.
 - FM squelch: envelope steadiness, mean(p^2)/mean(p)^2, 1 for FM and 2 for noise,
   so it does not depend on the level. 5 or more opening in the same 25.6 ms are
   refused (overload).
@@ -227,8 +229,8 @@ No `login.json`: no password.
   15 s periods start (`SlotClock`: the smallest delay of the samples), so this PC's clock
   must be right within about 1 s. The library finds candidates; `ft8fine.c` decodes them with the
   phase of the tones, 1 to 3 symbols together, integers only; each message is then taken out of the
-  samples and the rest is looked at again, 3 times in all. 16 of 18 and 18 of 20 messages of WSJT-X, none
-  that it does not have, none from noise. Synthetic: 18 of 18 at -19 dB, about half at -20.5 dB; the
+  samples and the rest is looked at again, 3 times in all. 16 (at times 15) of 18 and 18 of 20 messages of WSJT-X, none
+  that it does not have (R2ATW, under a signal 14 dB stronger, comes in 5 of 7 starting points), none from noise. Synthetic: 18 of 18 at -19 dB, about half at -20.5 dB; the
   library alone 7 at -19 dB. Strengths read up to 11 dB above WSJT-X's on a full
   band and are right within 1 dB for test signals. `ft8.jsonl`, 10 days.
 - PSK Reporter: `tools/pskreporter.py` sends the FT8 stations heard, by the user's choice
@@ -294,21 +296,21 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 
 | Core | Image | Job | Code | Tables | Data | Stack, heap | L2 free | Load, live | Load, board test |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | net | Filter bank, FM, squelch, Ethernet | 33 + 8 | 8 | 494 | 8 | 41 | 57-58% | 151 of 260 cycles per sample |
-| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 41 | 2.5% | 2.7% |
+| 0 | net | Filter bank, FM, squelch, Ethernet | 33 + 8 | 8 | 510 | 8 | 25 | 57-58% | 151 of 260 cycles per sample |
+| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 25 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
 | 3 | cwrx | CW | 14 + 12 | 3 | 301 | 16 | 237 | 2.3% | 2.4% |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
 | 5 | qpsk | 3600 baud packet | 18 + 3 | 3 | 210 | 16 | 334 | 40%, searching noise | 10.6% on clean signals |
 
 - Core 0 must keep up with every sample: 625 MHz / 2.4 MS/s = 260 cycles. The others work on blocks and may lag.
-- Largest buffers of core 0: audio ring 132 KB (`MON_RING` 208 blocks: 5.3 s with only SSB, which is always sent; less with each open channel), I/Q of the channels 85, FM history 46,
+- Largest buffers of core 0: audio ring 132 KB (`MON_RING` 208 blocks: 5.3 s with only SSB, which is always sent; less with each open channel), I/Q of the channels 95, FM history 51,
   Ethernet 98, `netapp.c` 54, `packet.c` 51 (used on core 1).
 - No `printf` in the net image: with its heap and buffers it took 34 KB. `run_net.js` reads `g_done` instead. The
   bench, APRS and CW programs still print; `build.py` gives them a heap of 8 KB.
 - `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
-- A recorded channel costs 4 KB and almost no time. All 34 places (`MON_CH`: 28 channels, 6 decoders) are taken. For
-  more, raise it: there is room for about 10. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
+- A recorded channel costs 4 KB and almost no time. All 38 places (`MON_CH`: 32 channels, 6 decoders) are taken. For
+  more, raise it: there is room for about 6. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
 - RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 405 KB free. DDR2 is not used: slow without cache.
 - Core 4 is short of memory, not of time. Cores 3 and 5 have the most room.
 - Compiler: cl6x 8.5.0, `-mv6400+ -O3`. Only `monitor.c` and `kernels.c` use intrinsics; the rest is plain C.
@@ -341,7 +343,7 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 | The same, synthetic at 4 dB | 12 of 48 | 46 of 48 |
 | Dongle gain 25 -> 36 dB: EI4FNB over the noise | 14 dB | 18 dB |
 | 1200 baud: window 10 -> 13 samples, filter before the detector | real identifications had wrong bits | decoded live |
-| No printing in the net image: free memory of core 0 | 7 KB | 41 KB |
+| No printing in the net image: free memory of core 0 | 7 KB | 41 KB (25 with the 4 channels added after) |
 | Functions nobody calls left out: free memory of cores 2, 3 and 5 | 63, 229, 331 KB | 81, 237, 334 KB |
 | Page: 304 answers and gzip, each viewer | 340 kB/s | 2 kB/s |
 

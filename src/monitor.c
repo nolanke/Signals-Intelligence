@@ -38,6 +38,7 @@ int g_mon_nch;
 mon_band_t g_mon_band[MON_M];
 static struct { uint64_t p, pp; } m_sum[MON_M];
 static struct { int64_t r, i; } m_twin[MON_HOP];
+static uint8_t m_image[MON_HOP];                /* twin_block(): step b and -b are one signal */
 uint32_t g_mon_slip;
 
 void mon_init(void)
@@ -51,7 +52,7 @@ void mon_init(void)
     g_mon_slip = 0;
     g_mon_late = 0;
     sb_clear();
-    for (i = 0; i < MON_HOP; i++) m_twin[i].r = m_twin[i].i = 0;
+    for (i = 0; i < MON_HOP; i++) { m_twin[i].r = m_twin[i].i = 0; m_image[i] = 0; }
     for (i = 0; i < MON_M; i++) {
         m_sum[i].p = m_sum[i].pp = 0;
         g_mon_band[i].power = g_mon_band[i].heard = 0;
@@ -106,11 +107,15 @@ static void block_level(const int16_t *RESTRICT x, mon_level_t *l)
 
 /* A signal beside a channel reaches it too, but is stronger where it belongs; a
    very strong one leaks two steps. If the dongle's stream slips by a byte, a
-   mirror image appears as far on the other side of the centre. Needs band_block(). */
+   mirror image appears as far on the other side of the centre, and may be the stronger
+   one. If both places are on the list, neither opens. Needs band_block(). */
 static int is_leak(int c)
 {
     int b = g_mon_level[c].bin, d;
     uint32_t p = g_mon_band[at(b)].power;
+    if (b > -MON_HOP && b < MON_HOP && m_image[b < 0 ? -b : b]) {
+        for (d = 0; d < g_mon_nch; d++) if (g_mon_level[d].bin == -b) return 1;
+    }
     for (d = -2; d <= 2; d++) {
         uint32_t q = g_mon_band[at(b + d)].power;
         if (d == 2 || d == -2) q /= 1000u;
@@ -240,7 +245,8 @@ static int twin_block(void)
         double r = 4.0 * (double)m_twin[b].r, i = 4.0 * (double)m_twin[b].i, c = r * r + i * i;
         double p = (double)m_sum[b].p, q = (double)m_sum[MON_M - b].p, x = b / (double)MON_HOP;
         double t = x * (1.0 - x) * (p + q);             /* half of sin(w) / 2 */
-        if (c > 0.2 * p * q && c > t * t) n++;
+        m_image[b] = (uint8_t)(c > 0.2 * p * q && c > t * t);
+        n += m_image[b];
     }
     for (b = 0; b < MON_HOP; b++) m_twin[b].r = m_twin[b].i = 0;
     return n;

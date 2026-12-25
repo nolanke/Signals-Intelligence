@@ -8,7 +8,7 @@
 #include "kernels.h"
 #include "monitor_tables.h"
 #define MON_MAX   672           /* complex samples per call, at most */
-#define MON_CH    34            /* channels at most */
+#define MON_CH    38            /* channels at most */
 #define MON_BLK   640           /* channel samples per block: 25.6 ms */
 #define MON_AUDIO (MON_BLK / 2)
 #define MON_RING  208           /* audio blocks kept for the PC to fetch */
