@@ -127,6 +127,7 @@ Benchmark:
 Only with synthetic signals so far:
 
 - [ ] SSTV pictures
+- [x] Packets from a satellite, SONATE-2, on 145.825 MHz
 - [ ] Packets from the ISS
 - [ ] CW on 144.050 MHz
 - [ ] SSB contacts on 144.300 MHz and the net on 144.330 MHz

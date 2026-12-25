@@ -163,7 +163,8 @@ No `login.json`: no password.
   `mention`: only those with a term of the watch list
 - `GET /api/activity` - every active frequency, first and last heard, time on air;
   `levels`: dB of every step now, for the band chart
-- `GET /api/packets` - newest 100 APRS packets; `/api/ft8`, `/api/cw` - newest 200;
+- `GET /api/packets` - APRS packets: newest 100 from satellites, newest 20 of each station on 144.800, and `stations` with their counts
+  (one that beacons all day had pushed the first satellite packets off the list, 2026-12-25); `/api/ft8`, `/api/cw` - newest 200;
   `furthest`: the most distant FT8 station of the 10 days, km between locator squares
 - `GET /api/qpsk` - newest 200 packets of 144.950; `report`: state of the packet map reports
 - `GET /api/waterfall` - which step was active in each 10 minutes of the last 24 hours, how
@@ -498,6 +499,7 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - [x] Live RTL-SDR samples to the DSP, 20 s at 1.25 MS/s: none lost, 4.7% load
 - [x] APRS decoder on core 1, synthetic packets through core 0, 2026-12-24
 - [x] A live APRS packet decoded off the air, 2026-12-24: EI2LLP on 144.800
+- [x] A packet from a satellite on 145.825, 2026-12-25 17:01: DL7NDR relayed by DP0SNX, SONATE-2, 18 degrees high
 - [ ] A packet from the ISS on 145.825
 - [x] 3600 baud packet on 144.950: a real burst, EI4FNB, saved off the air and decoded by the PC
   build, 2026-12-25

@@ -1208,6 +1208,19 @@ def expiry():
     return ok
 
 
+def crowd():
+    """A station that beacons all day does not push satellite packets or other stations off the page."""
+    import tempfile, radiolog as R
+    with tempfile.TemporaryDirectory() as d:
+        p = R.Packets(d)
+        for i, (who, ch) in enumerate([("DL0AA", 1), ("EI0BB", 0)] + [("EI0CC", 0)] * 300):
+            p.put({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "mhz": R.PACKETS[ch][1], "from": who, "path": "", "info": str(i)}, time.time())
+        e, s = p.shown()
+        ok = [x["info"] for x in e] == [str(i) for i in range(301, 281, -1)] + ["1", "0"] and [(x["from"], x["n"]) for x in s] == [("EI0CC", 300), ("EI0BB", 1)]
+    print("APRS list with a station that beacons all day: %s" % ("OK" if ok else "WRONG"))
+    return ok
+
+
 def wordless():
     """No words: the recording goes, with its line. Words, and channels with pictures: it stays."""
     import json, tempfile, threading, training, radiolog as R

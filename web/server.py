@@ -304,7 +304,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"groups": sorted(groups.values(), key=lambda g: g["last"], reverse=True), "found": len(e), "mentions": n, "mail": dict(mail.state(), sent=0, waiting=0, error=None) if self.public else mail.state(), "transcripts": bool(texts and texts.ready), "entries":
                             [dict(x, place=PLACES.get(x["channel"], x["place"]), said=texts.get(x["id"]) if texts else None) for x in few]})
         elif u.path == "/api/packets":                      # newest first
-            self.send(200, {"entries": log.packets.newest()})
+            e, stations = log.packets.shown()
+            self.send(200, {"entries": e, "stations": stations})
         elif u.path == "/api/ft8":                          # newest first
             self.send(200, {"entries": log.ft8.newest(200), "furthest": log.ft8.furthest(), "report": log.ft8.reporter.state()})
         elif u.path == "/api/cw":                           # newest first

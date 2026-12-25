@@ -51,10 +51,10 @@ td small { color: var(--ink-2); } tr.playing td { background: var(--good-bg); }
 #water { display: block; min-width: 960px; height: 300px; cursor: pointer; } #picked button { font-size: 13px; padding: 2px 9px; margin-left: 8px; background: none; color: var(--ink); border: 1px solid var(--axis); border-radius: 6px; } #act tr.sel td { box-shadow: inset 0 0 0 99px var(--w-sel); }
 dialog { border: 1px solid var(--axis); border-radius: 10px; background: var(--surface); color: var(--ink); width: min(440px, calc(100vw - 32px)); padding: 18px; } dialog::backdrop { background: rgba(0,0,0,.4); }
 dialog form { display: grid; gap: 11px; } dialog p { margin: 0; } dialog label { display: grid; gap: 4px; } dialog input, dialog select { padding: 7px 8px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: var(--ink); width: 100%; } dialog form > div { display: flex; justify-content: flex-end; gap: 10px; }
-.act { min-width: 720px; } .tall { max-height: 420px; overflow-y: auto; } .info { overflow-wrap: anywhere; } .act tr.now td { background: var(--good-bg); }
+.act { min-width: 720px; } .tall { max-height: 420px; overflow-y: auto; } .info { overflow-wrap: anywhere; } .act tr.now td { background: var(--good-bg); } .act tr.part td { padding-top: 12px; color: var(--ink-2); }
 .said { max-width: 420px; max-height: 96px; overflow-y: auto; margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--ink-2); } .said span { cursor: pointer; border-radius: 3px; }
 .said span:hover { text-decoration: underline; } .said .hit { background: #ffe07a; color: #1a1a1a; font-weight: 600; padding: 0 2px; } .tag { background: #ffe07a; color: #1a1a1a; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; }
-.edit, .seen, .fix button { font-size: 12px; min-height: 0; padding: 1px 8px; background: none; color: var(--ink-2); border: 1px solid var(--axis); border-radius: 6px; } .said .edit { float: right; position: sticky; top: 0; margin: 0 0 2px 8px; background: var(--surface); } .fix textarea { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 6px 0; font: inherit; font-size: 13px; } .was { font-style: italic; }
+.edit, .seen, .times, .fix button { font-size: 12px; min-height: 0; padding: 1px 8px; background: none; color: var(--ink-2); border: 1px solid var(--axis); border-radius: 6px; } .said .edit { float: right; position: sticky; top: 0; margin: 0 0 2px 8px; background: var(--surface); } .fix textarea { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 6px 0; font: inherit; font-size: 13px; } .was { font-style: italic; }
 .rec tr[hidden], .rec thead[hidden] { display: none !important; }
 .grp button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; width: 100%; padding: 9px 4px; background: none; border: 0; color: var(--ink); text-align: left; border-radius: 6px; }
 .grp button:hover:enabled { background: var(--page); } .grp button:disabled { cursor: default; } .grp b { font-size: 15px; min-width: 52px; } .grp small, .grp span { color: var(--ink-2); } .grp .sum { margin-left: auto; font-size: 13px; } .grp .tag { color: #1a1a1a; }
@@ -157,7 +157,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <div class="scroll tall"><table class="act pkt"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Kind</th><th>Content</th></tr></thead><tbody id="packetrows"></tbody></table></div></div>
   </section>
   <section id="aprs">
-    <h2 class="grp"><button data-fold="aprs" aria-expanded="false" aria-controls="aprsbox"><i></i>APRS packets on 144.800 MHz and from the ISS on 145.825 MHz <span class="sum" id="aprssum"></span></button></h2>
+    <h2 class="grp"><button data-fold="aprs" aria-expanded="false" aria-controls="aprsbox"><i></i>APRS packets on 144.800 MHz and from satellites on 145.825 MHz <span class="sum" id="aprssum"></span></button></h2>
     <div class="fold" id="aprsbox" hidden><p class="note" id="passes" style="margin:0 0 10px" hidden></p>
     <div class="scroll tall"><table class="act pkt"><thead><tr><th>Time</th><th>From</th><th>To and path</th><th>Heard on</th><th>Content</th></tr></thead><tbody id="pkts"></tbody></table></div></div>
   </section>
@@ -433,12 +433,23 @@ function passText(p, name) {
     p.orbit && p.now - p.orbit < 14 * 86400 ? (name === "ISS" ? "The ISS" : name) + " does not rise above " + p.lowest + "° in the next 24 hours." :
     "No " + name + " pass times: its orbit could not be downloaded" + (p.error ? " (" + esc(p.error) + ")" : "") + ".";
 }
+/* Which satellite passed a packet on: its callsign is in the path. */
+function relay(e) { var s = e.path + "," + e.from; return /DP0SNX/.test(s) ? "SONATE-2" : /ISS|NA1SS/.test(s) ? "ISS" : "satellite"; }
+var heardOf = {}, lastPackets = null;                       /* stations whose packets are shown */
+$("pkts").onclick = function (e) { var b = e.target.closest(".times"); if (b) { heardOf[b.dataset.from] = !heardOf[b.dataset.from]; packets(lastPackets); } };
 function packets(p) {
-  sum("aprs", p.entries);
-  latest("aprs", p.entries);
-  $("pkts").innerHTML = p.entries.map(function (e) {
-    return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b></td><td><small>' + esc(e.path) + '</small></td><td>' + (e.mhz === 145.825 ? "<b>ISS</b>" : fmt(e.mhz, 3)) + '</td><td class="info">' + esc(e.info) + '</td></tr>'; }).join("") ||
-    '<tr><td colspan="5"><small>No packets decoded yet.</small></td></tr>';
+  lastPackets = p;
+  var sky = p.entries.filter(function (e) { return e.mhz === 145.825; }), land = p.entries.filter(function (e) { return e.mhz !== 145.825; });
+  $("aprssum").textContent = "satellites: " + (sky.length ? sky[0].from + " via " + relay(sky[0]) + ", " + when(sky[0].time) : "none yet") +
+    " · 144.800: " + (land.length ? land[0].from + ", " + when(land[0].time) : "none yet");
+  var line = function (e, first, by) {
+    return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b>' + (first || "") + '</td><td><small>' + esc(e.path) + '</small></td><td>' + by + '</td><td class="info">' + esc(e.info) + '</td></tr>'; };
+  var head = function (t) { return '<tr class="part"><td colspan="5"><b>' + t + '</b></td></tr>'; };
+  $("pkts").innerHTML = head("From satellites, 145.825 MHz") + (sky.map(function (e) { return line(e, "", "<b>" + relay(e) + "</b>"); }).join("") || '<tr><td colspan="5"><small>None in the last 10 days.</small></td></tr>') +
+    head("Stations on 144.800 MHz, newest packet of each") + (p.stations.map(function (s) {
+      var own = land.filter(function (e) { return e.from === s.from; }), open = !!heardOf[s.from];
+      return own.slice(0, open ? 20 : 1).map(function (e, i) { return line(e, i || s.n < 2 ? "" : ' <button class="times" data-from="' + esc(s.from) + '" aria-expanded="' + open + '" title="' + (open ? "Show only the newest" : "Show the newest 20") + '">' + fmt(s.n) + ' times</button>', fmt(e.mhz, 3)); }).join(""); }).join("") ||
+    '<tr><td colspan="5"><small>No packets decoded yet.</small></td></tr>');
 }
 function ft8(p, s) {
   sum("ft8", p.entries);
@@ -505,6 +516,7 @@ function fold(k, o) {
 }
 document.querySelectorAll("[data-fold]").forEach(function (b) { fold(b.dataset.fold); b.onclick = function () { fold(b.dataset.fold, !folds[b.dataset.fold]); }; });
 function go(k) { fold(k, true); $(k).scrollIntoView({behavior: "smooth"}); }
+function when(t) { var d = new Date(); return t.slice(0, 10) === d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2) ? t.slice(11, 16) : t.slice(0, 16); }
 function sum(k, list) {                                     /* what a closed list says of itself */
   var d = new Date(), today = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2), t = list.length && list[0].time;
   $(k + "sum").textContent = t ? "newest " + fmt(list.length) + ", last " + (t.slice(0, 10) === today ? t.slice(11, 16) : t.slice(0, 16)) : "nothing yet";

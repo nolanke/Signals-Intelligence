@@ -66,7 +66,7 @@ APRS = ("APRS", 144.8, "1200 baud packet, decoded on DSP core 1")
 FT8 = ("FT8", 144.174, "FT8, decoded on DSP core 2")
 CW = ("CW", 144.05, "CW calling, Morse decoded on DSP core 3")
 FT_RATE, FT_SLOT = 25000, 375000                    # samples per second and per 15 s, as in src/rxlink.h
-ISS = ("ISS", 145.825, "APRS from the International Space Station during passes, with Doppler")
+ISS = ("ISS", 145.825, "APRS from the International Space Station and SONATE-2 during passes, with Doppler")
 QPSK = ("PACKET", 144.95, "3600 bit/s packet (QPSK, IL2P), decoded on DSP core 5")
 BEACON = ("GB3NGI", 144.482, "Beacon on Slieve Anorra, Co. Antrim, IO65VB: a measure of conditions")
 IDENT = 2                                           # index below: how the stations of QPSK identify, 1200 baud
@@ -753,6 +753,23 @@ class Packets(Records):
         head, _, info = L.text(frame).partition(":")
         src, _, path = head.partition(">")
         self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "mhz": PACKETS[ch][1], "from": src, "path": path, "info": info}, now)
+
+    def shown(self):
+        """For the page: (packets, newest first; stations of 144.800). A station that beacons all
+        day must not push the others off: the newest 100 of the satellites, and 20 of each station."""
+        out, count, sats = [], {}, 0
+        with self.lock:
+            for e in reversed(self.list):
+                if e["mhz"] == ISS[1]:
+                    sats += 1
+                    if sats <= 100:
+                        out.append(e)
+                    continue
+                s = count.setdefault(e["from"], {"from": e["from"], "n": 0, "last": e["time"]})
+                s["n"] += 1
+                if s["n"] <= 20 and len(count) <= 100:
+                    out.append(e)
+        return out, list(count.values())[:100]
 
 
 class Ft8Log(Records):
