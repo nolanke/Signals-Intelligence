@@ -113,3 +113,11 @@ The program does not change the PLL, voltages, flash or external memory.
 - [ ] Run on the board
 
 Addresses are from TI SPRS612G (TMS320C6472 data manual).
+
+## Licence
+
+Copyright (C) 2026 Keith Nolan. This program is free software under the GNU General
+Public License, version 3: see `LICENSE`. It comes without any warranty.
+
+Two libraries in `third_party` keep their own licences, in their folders: `ft8_lib`
+(MIT; the two FT8 recordings in `tests/ft8` are from it too) and `mmsstv` (LGPL v3 or later).

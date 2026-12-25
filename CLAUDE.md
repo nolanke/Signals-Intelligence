@@ -415,7 +415,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 ## Rules
 
 - Git: this folder is a clone of github.com/nolanke/Signals-Intelligence (public since 2026-12-25: nothing private in any commit), inside another repository that is
-  not its own. Run git here, not in the folder above. Commit or push only when asked. `recordings/` and `build/` stay out.
+  not its own. Run git here, not in the folder above. Commit or push only when asked. Commits
+  carry only the user's name. Licence: GPL v3 (`LICENSE`); code added from elsewhere must allow that. `recordings/` and `build/` stay out.
 - This PC overheats: on 2026-12-24 it shut down with two test suites, cl6x and
   Whisper running together. Run one heavy job at a time.
 - Heavy work on this PC also makes the dongle lose bytes (7 slips in 5 minutes during a
