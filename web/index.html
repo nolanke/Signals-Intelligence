@@ -270,6 +270,7 @@ function edit(r) {
   f.innerHTML = '<textarea rows="4" aria-label="Corrected text"></textarea><button class="save1">Save</button> <button class="no">Cancel</button>' +
     (s.querySelector(".was") ? ' <button class="old">Back to the first text</button>' : "") + ' <span role="alert"></span>';
   var t = f.querySelector("textarea"), send = function (text) {
+    if (text !== null && !/[a-z0-9]/i.test(text) && !confirm("No words: delete this recording for good?")) return;
     fetch("/api/text", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: id, text: text})})
       .then(function (a) { return a.json(); }).then(function (a) { if (a.error) f.querySelector("span").textContent = a.error; else { f.remove(); s.hidden = false; poll(); } })
       .catch(function () { f.querySelector("span").textContent = "Not saved: cannot reach the server."; }); };

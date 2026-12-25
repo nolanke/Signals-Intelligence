@@ -1225,6 +1225,11 @@ def wordless():
         t.log = lg
         ok = [t._wordless(k, {"words": w(s), "hiss": h}) for k, _, s, h, _ in cases] == [bool(x[4]) for x in cases]
         stay = [x[0] for x in cases if not x[4]]
+        # A text cleared by the user: the same, and the copy for training goes too. Not where pictures are sent.
+        t.lessons, t.writing, copy = training.Lessons(d), threading.Lock(), os.path.join(d, "training", "f.wav")
+        t.lessons.keep("f", os.path.join(d, "f.wav"), "Thank you", "Mark")
+        ok &= os.path.exists(copy) and t.edit("f", " .") is None and not os.path.exists(copy) and not t.lessons.pairs and bool(t.edit("SSTV", ""))
+        stay.remove("f")
         with open(lg.path) as f:
             ok &= [json.loads(x)["id"] for x in f] == [e["id"] for e in lg.entries] == stay
         ok &= sorted(n for n in os.listdir(d) if n.endswith(".wav")) == sorted(k + ".wav" for k in stay)

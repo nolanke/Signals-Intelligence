@@ -1179,6 +1179,9 @@ class Transcriber:
         with self.log.lock:
             if any(e["id"] == key and e["channel"] in {CHANNELS[i][0] for i in PICTURES} | {NET[0]} for e in self.log.entries):
                 return False
+        return self._drop(key)
+
+    def _drop(self, key):
         for wait in (1, 2, 4, 0):                           # it may be playing just now
             if self.log.remove(lambda e: e["id"] == key):
                 return True
@@ -1187,13 +1190,22 @@ class Transcriber:
 
     def edit(self, key, text):
         """The user's correction, or with None the first text again. The first text stays
-        in the file, under "first". The recording is copied for training. Returns an error,
-        or None. Nothing is emailed."""
+        in the file, under "first". The recording is copied for training. Without any word left
+        it is deleted with its copy, by the user's choice, but not where pictures are sent.
+        Returns an error, or None. Nothing is emailed."""
         with self.log.lock:
             e = next((e for e in self.log.entries if e["id"] == key), None)
         if not e:
             return "This recording is no longer there."
         path = os.path.join(self.log.folder, e["file"])[:-4] + ".json"
+        if text is not None and not any(c.isalnum() for c in text):
+            if e.get("channel") in {CHANNELS[i][0] for i in PICTURES}:
+                return "Recordings of this channel are kept: they may hold a picture."
+            with self.writing:
+                if not self._drop(key):
+                    return "It could not be deleted. Is it being played?"
+                self.lessons.keep(key, None, None, None)
+            return None
         with self.writing:
             try:
                 with open(path, encoding="utf-8") as f:

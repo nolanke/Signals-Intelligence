@@ -304,7 +304,7 @@ No `login.json`: no password.
 - Recordings without words, by the user's choice (2026-12-25): when Whisper finds none, the recording is deleted (`_wordless()`),
   so it shows as "Transcribing" until then. The same if it only has a phrase Whisper invents for noise (`INVENTED`: "Thank you very much") and
   is mostly noise (`hiss()` in `transcribe.py`). Noise alone is no reason: EI3LI, a real call, is as noisy. If transcribing fails, or Whisper is not
-  installed, it stays. The net's recordings stay. SSTV must be preserved, says the user: never on the channels with pictures; and there sound like SSTV in which no
+  installed, it stays. A recording whose text the user clears is deleted too, with its training copy (`edit()`). The net's recordings stay. SSTV must be preserved, says the user: never on the channels with pictures; and there sound like SSTV in which no
   picture was found is kept whole (`like_sstv()`), as `clean()` cut parts out of it as CW.
 - Texts can be corrected on this PC and, with the own password, from the home network (Edit; `POST /api/text`,
   `may_edit()`), not over Tailscale or by guests: the user's choice, 2026-12-25. The first text stays in the `.json`
@@ -313,6 +313,7 @@ No `login.json`: no password.
   `training` in the recordings folder. These copies are not deleted after 10 days, only by the user; keep them out of the project. A
   phrase put right in the same way in two recordings is put right in new texts (`learn()`; first seen live 2026-12-25 13:43). From 30 corrections, run it in
   the Whisper Python: it measures, on corrected recordings, whether telling Whisper the missed names helps, and only then does so.
+  2026-12-25, 32 recordings, 547 words: 161 wrong without the names, 205 with them. Not used; the 161 is what another model has to beat.
 - Watch list: `tools/mentions.py` finds its terms (`watch.json` in the recordings folder,
   read at the start; IRTS if there is none) in new transcripts, callsigns also spelled out.
   The page marks them. The text, with the recording as MP3 (`tools/mp3.py`, in the Whisper
