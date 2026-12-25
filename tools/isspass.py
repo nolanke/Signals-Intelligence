@@ -1,14 +1,16 @@
-"""When the International Space Station passes over, for its packets on 145.825 MHz.
+"""When the International Space Station and the satellite SONATE-2 pass over, for their
+packets on 145.825 MHz and pictures on 145.800 and 145.880.
 
-Its orbit comes from CelesTrak (celestrak.org), downloaded once in 3 days; that
-request says nothing about this station. The passes are worked out here, for the
+The orbits come from CelesTrak (celestrak.org), downloaded once in 3 days; those
+requests say nothing about this station. The passes are worked out here, for the
 locator in station.json. Without that file nothing is downloaded or shown.
 
 SGP4 for near-earth orbits, WGS-72 constants: Hoots and Roehrich, Spacetrack
 Report No. 3, with the corrections of Vallado et al., AIAA 2006-6753."""
 import calendar, json, math, os, re, sys, threading, time, urllib.request
 
-URL = "https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=TLE"
+URL = "https://celestrak.org/NORAD/elements/gp.php?CATNR=%s&FORMAT=TLE"
+ISS, SONATE = ("25544", "iss.json"), ("59112", "sonate.json")      # number in the catalogue, file for the orbit
 EVERY, RETRY, OLD = 3 * 86400, 6 * 3600, 14 * 86400         # s; older orbits are not used
 LOWEST = 10                                                 # degrees: lower passes are left out
 TWOPI = 2 * math.pi
@@ -16,17 +18,17 @@ RE, MU, J2, J3, J4 = 6378.135, 398600.8, 0.001082616, -0.00000253881, -0.0000016
 KE = 60 / math.sqrt(RE ** 3 / MU)
 
 
-def tle_ok(a, b):
-    return all(len(s) == 69 and s[0] == n and s[2:7] == "25544" and s[68].isdigit() and
+def tle_ok(a, b, number=ISS[0]):
+    return all(len(s) == 69 and s[0] == n and s[2:7] == number and s[68].isdigit() and
                sum(int(c) if c.isdigit() else c == "-" for c in s[:68]) % 10 == int(s[68])
                for s, n in ((a, "1"), (b, "2")))
 
 
 class Orbit:
     """at(unix time) gives km in the TEME frame."""
-    def __init__(self, a, b):
-        if not tle_ok(a, b):
-            raise ValueError("not an orbit of the ISS")
+    def __init__(self, a, b, number=ISS[0]):
+        if not tle_ok(a, b, number):
+            raise ValueError("not an orbit of this satellite")
         year = 2000 + int(a[18:20])
         self.epoch = calendar.timegm((year, 1, 1, 0, 0, 0)) + (float(a[20:32]) - 1) * 86400
         self.bstar = bstar = float(a[53] + "." + a[54:59].replace(" ", "0")) * 10 ** int(a[59:61])
@@ -186,9 +188,10 @@ def passes(orbit, lat, lon, start, seconds=86400, lowest=LOWEST):
 
 
 class Passes:
-    """Keeps the orbit in iss.json in the folder; run() in a thread keeps it new."""
-    def __init__(self, folder, get=None):
-        self.file, self.get = os.path.join(folder, "iss.json"), get or self._get
+    """Keeps the orbit in a file in the folder; run() in a thread keeps it new."""
+    def __init__(self, folder, get=None, which=ISS):
+        self.number = which[0]
+        self.file, self.get = os.path.join(folder, which[1]), get or self._get
         self.lock, self.where, self.orbit, self.fetched, self.error = threading.Lock(), None, None, 0, None
         self.list, self.until = [], 0
         try:
@@ -197,18 +200,17 @@ class Passes:
         except FileNotFoundError:
             return
         except (OSError, ValueError, KeyError, AttributeError, TypeError):
-            print("station.json has no usable locator: no ISS passes", file=sys.stderr)
+            print("station.json has no usable locator: no pass times", file=sys.stderr)
             return
         try:
             with open(self.file, encoding="utf-8") as f:
                 d = json.load(f)
-            self.orbit, self.fetched = Orbit(*d["tle"]), d["fetched"]
+            self.orbit, self.fetched = Orbit(*d["tle"], self.number), d["fetched"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
-    @staticmethod
-    def _get():
-        with urllib.request.urlopen(URL, timeout=30) as r:
+    def _get(self):
+        with urllib.request.urlopen(URL % self.number, timeout=30) as r:
             return r.read(2000).decode("ascii", "replace")
 
     def refresh(self, now):
@@ -220,7 +222,7 @@ class Passes:
             return left
         try:
             a, b = [x.rstrip() for x in self.get().splitlines() if x[:2] in ("1 ", "2 ")]
-            orbit = Orbit(a, b)
+            orbit = Orbit(a, b, self.number)
             with open(self.file + ".new", "w", encoding="utf-8") as f:
                 json.dump({"fetched": now, "tle": [a, b]}, f)
             os.replace(self.file + ".new", self.file)

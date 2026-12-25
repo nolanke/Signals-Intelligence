@@ -54,7 +54,7 @@ dialog form { display: grid; gap: 11px; } dialog p { margin: 0; } dialog label {
 .act { min-width: 720px; } .tall { max-height: 420px; overflow-y: auto; } .info { overflow-wrap: anywhere; } .act tr.now td { background: var(--good-bg); }
 .said { max-width: 420px; max-height: 96px; overflow-y: auto; margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--ink-2); } .said span { cursor: pointer; border-radius: 3px; }
 .said span:hover { text-decoration: underline; } .said .hit { background: #ffe07a; color: #1a1a1a; font-weight: 600; padding: 0 2px; } .tag { background: #ffe07a; color: #1a1a1a; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; }
-.edit, .fix button { font-size: 12px; min-height: 0; padding: 1px 8px; background: none; color: var(--ink-2); border: 1px solid var(--axis); border-radius: 6px; } .said .edit { float: right; position: sticky; top: 0; margin: 0 0 2px 8px; background: var(--surface); } .fix textarea { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 6px 0; font: inherit; font-size: 13px; } .was { font-style: italic; }
+.edit, .seen, .fix button { font-size: 12px; min-height: 0; padding: 1px 8px; background: none; color: var(--ink-2); border: 1px solid var(--axis); border-radius: 6px; } .said .edit { float: right; position: sticky; top: 0; margin: 0 0 2px 8px; background: var(--surface); } .fix textarea { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 6px 0; font: inherit; font-size: 13px; } .was { font-style: italic; }
 .rec tr[hidden], .rec thead[hidden] { display: none !important; }
 .grp button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; width: 100%; padding: 9px 4px; background: none; border: 0; color: var(--ink); text-align: left; border-radius: 6px; }
 .grp button:hover:enabled { background: var(--page); } .grp button:disabled { cursor: default; } .grp b { font-size: 15px; min-width: 52px; } .grp small, .grp span { color: var(--ink-2); } .grp .sum { margin-left: auto; font-size: 13px; } .grp .tag { color: #1a1a1a; }
@@ -67,6 +67,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
   padding: 1px 8px; border-radius: 5px; background: rgba(0,0,0,.78); color: #fff; font-size: 13px; } .cap:empty { display: none; }
 .save { display: inline-block; padding: 5px 11px; border: 1px solid var(--axis); border-radius: 6px; color: inherit; text-decoration: none; font-size: 13px; }
 .save:hover { border-color: var(--accent); }
+.pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; max-height: 640px; overflow-y: auto; } .pics figure { margin: 0; } .pics img { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--line); } .pics figcaption { font-size: 13px; margin: 6px 0; } .pics small { color: var(--ink-2); }
 .wave { display: inline-block; vertical-align: middle; width: 330px; height: 40px; margin-left: 8px; cursor: pointer; color: var(--level); }
 .wave svg { width: 100%; height: 100%; display: block; } .wave .rest { opacity: .38; }
 .pass { white-space: nowrap; } .pass.now { color: var(--good); }
@@ -86,7 +87,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
   .rec td:nth-child(6) { order: 7; flex: 1 1 100%; margin-top: 6px; } .rec td[colspan] { order: 0; flex: 1 1 100%; }
   .rec tr.grp { padding: 0; } .grp small, .grp .sum { margin-left: 15px; flex: 1 1 100%; }
   .rec .play { width: 44px; height: 44px; } .rec .wave { width: calc(100% - 54px); height: 44px; } .rec .said { max-width: none; font-size: 14px; }
-  .save { padding: 10px 14px; }
+  .save { padding: 10px 14px; } .pics { grid-template-columns: 1fr; }
   .act { min-width: 0; font-size: 13px; } .act th, .act td { padding-right: 8px; } .freq th:nth-child(4), .freq td:nth-child(4), .freq th:nth-child(7), .freq td:nth-child(7),
   .pkt th:nth-child(3), .pkt td:nth-child(3), .ft8 th:nth-child(6), .ft8 td:nth-child(6), .ft8 th:nth-child(7), .ft8 td:nth-child(7), .ft8 th:nth-child(3), .ft8 td:nth-child(3),
   .cw th:nth-child(3), .cw td:nth-child(3), .cw th:nth-child(5), .cw td:nth-child(5) { display: none; }
@@ -129,6 +130,10 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <div class="scroll"><table class="rec"><thead><tr><th>Time</th><th>Channel</th><th class="num">MHz</th><th class="num">Length</th>
       <th class="num">Level</th><th>Listen</th><th>Save</th></tr></thead><tbody id="rows"></tbody></table></div>
     <p class="note" id="note" role="alert"></p>
+  </section>
+  <section id="sstv">
+    <h2 class="grp"><button data-fold="sstv" aria-expanded="false" aria-controls="sstvbox"><i></i>SSTV pictures: 144.500 MHz and satellites <span class="sum" id="sstvsum"></span></button></h2>
+    <div class="fold" id="sstvbox" hidden><p class="note" id="passes2" style="margin:0 0 10px" hidden></p><div class="pics" id="pics"></div></div>
   </section>
   <section id="ft8">
     <h2 class="grp"><button data-fold="ft8" aria-expanded="false" aria-controls="ft8box"><i></i>FT8 on 144.174 MHz <span class="sum" id="ft8sum"></span></button></h2>
@@ -235,6 +240,7 @@ function remember() { try { localStorage.setItem("opened", JSON.stringify(opened
 function said(log, on) {
   log.forEach(function (e) {
     var r = document.querySelector('#rows tr[data-id="' + CSS.escape(e.id) + '"]'), s = r && r.querySelector(".said");
+    if (s && e.pictures) { if (!s.firstChild) s.innerHTML = '<button class="seen">' + (e.pictures.length > 1 ? fmt(e.pictures.length) + " pictures" : "Picture") + ', ' + esc(e.pictures[0].mode) + '</button>'; return; }
     var kind = !on ? "none" : !e.said ? "wait" : e.said.failed ? "fail" : "ok";
     var key = kind + (e.said && e.said.edited || "") + mine;
     if (!s || s.dataset.k === key) return;
@@ -409,11 +415,15 @@ function nextPass(p) {
   return !n ? "" : n.start <= p.now ? "Passing until " + clock(n.end) : "Next pass " + clock(n.start) + ", " + n.max + "°";
 }
 function passes(p) {
-  $("passes").hidden = !p.on;
-  $("passes").innerHTML = p.passes.length ? "ISS passes in the next 24 hours, with the highest elevation: " + p.passes.map(function (n) {
+  $("passes").hidden = $("passes2").hidden = !p.on;
+  $("passes").innerHTML = passText(p, "ISS");
+  $("passes2").innerHTML = passText(p, "ISS") + "<br>" + passText(p.sonate, "SONATE-2") + "<br>Both send pictures only on some days.";
+}
+function passText(p, name) {
+  return p.passes.length ? name + " passes in the next 24 hours, with the highest elevation: " + p.passes.map(function (n) {
     return '<span class="pass' + (n.start <= p.now ? " now" : "") + '">' + clock(n.start) + "–" + clock(n.end) + " <b>" + n.max + "°</b> " + n.from + " to " + n.to + "</span>"; }).join(" · ") :
-    p.orbit && p.now - p.orbit < 14 * 86400 ? "The ISS does not rise above " + p.lowest + "° in the next 24 hours." :
-    "No ISS pass times: its orbit could not be downloaded" + (p.error ? " (" + esc(p.error) + ")" : "") + ".";
+    p.orbit && p.now - p.orbit < 14 * 86400 ? (name === "ISS" ? "The ISS" : name) + " does not rise above " + p.lowest + "° in the next 24 hours." :
+    "No " + name + " pass times: its orbit could not be downloaded" + (p.error ? " (" + esc(p.error) + ")" : "") + ".";
 }
 function packets(p) {
   sum("aprs", p.entries);
@@ -439,6 +449,15 @@ function qpsk(p) {
     '<tr><td colspan="5"><small>No packets decoded yet.</small></td></tr>';
   var r = p.report;
   $("packetnote").textContent = "3600 baud QPSK with IL2P, and the 1200 baud identification." + (r ? " The 3600 baud packets are reported to the OARC packet map as " + r.callsign + ": " + fmt(r.sent) + (r.sent === 1 ? " packet" : " packets") + " since the start" + (r.last ? ", last at " + r.last : "") + (r.waiting ? ", " + r.waiting + " waiting" : "") + (r.error ? ". Problem: " + r.error : "") + "." : "");
+}
+function pics(p) {                                          /* drawn anew only for a new picture */
+  sum("sstv", p.entries);
+  var h = p.entries.map(function (e) {
+    var name = e.id + "_" + e.n + ".png", url = "/api/picture?id=" + encodeURIComponent(e.id) + "&n=" + e.n;
+    return '<figure><a href="' + url + '" target="_blank"><img loading="lazy" src="' + url + '" width="' + e.w + '" height="' + e.h + '" alt="' + esc(e.mode + " picture, " + e.time) + '"></a><figcaption><b>' + esc(e.channel) + '</b> ' + fmt(e.mhz, 3) + ' MHz, ' + esc(e.mode) +
+      '<br><small>' + esc(e.time) + (e.h < e.of ? ", " + fmt(e.h) + " of " + fmt(e.of) + " lines" : "") + (e.header ? "" : ", its start was missed") + '</small></figcaption><a class="save" href="' + url + '" download="' + esc(name) + '">Download PNG</a></figure>'; }).join("") ||
+    "<small>" + (p.ready ? "No pictures yet." : "The picture decoder is not built on this PC.") + "</small>";
+  if ($("pics").dataset.h !== h) { $("pics").dataset.h = h; $("pics").innerHTML = h; }
 }
 function cw(p) {
   sum("cw", p.entries);
@@ -504,7 +523,7 @@ function play(id, at) {
 function poll() {
   clearTimeout(timer);
   var t = turn;
-  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk")]).then(function (x) {
+  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures")]).then(function (x) {
     if (t !== turn) return;
     var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
     state = r.state;
@@ -523,7 +542,7 @@ function poll() {
     var data = x[2].data.map(function (d) { return {name: d[0], mhz: d[1], place: d[2], last: (lists[d[0]].entries[0] || {}).time, today: lists[d[0]].entries.filter(function (e) { return e.time.slice(0, 10) === today; }).length}; });
     data.forEach(function (d) { if (d.name === "ISS") d.note = nextPass(x[6]); });
     channels(r.channels, data);
-    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]);
+    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]);
     $("title").textContent = "Recordings" + (want ? " on " + want : ""); $("all").hidden = !want;
     var m = x[1].mentions, ml = x[1].mail;
     $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);
@@ -613,6 +632,7 @@ $("rows").onclick = function (e) {
   var r = e.target.closest("tr[data-id]"), w = e.target.closest(".wave"); if (!r) return;
   if (e.target.closest(".edit")) { edit(r); return; }
   if (e.target.closest(".fix")) return;
+  if (e.target.closest(".seen")) { go("sstv"); return; }
   var word = e.target.closest(".said span"), call = e.target.closest("[data-at]");
   if (call) { play(r.dataset.id, Math.max(0, call.dataset.at - 1)); return; }
   if (word) play(r.dataset.id, +word.dataset.a);

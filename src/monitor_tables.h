@@ -6,6 +6,7 @@
 #define MON_HOP 96
 #define MON_TAPS 3072
 #define MON_ATAPS 48
+#define MON_BTAPS 25
 /* Channel filter: 8.5 kHz at 2.4 MS/s; adds up to 128 in Q14. Tap i + 192 j
    is at 16 i + j, the order in which it is used. */
 static const int16_t k_proto[MON_TAPS] = {
@@ -207,6 +208,11 @@ static const int16_t k_audio[MON_ATAPS] = {
     -31, -2, 37, 56, 20, -66, -130, -76, 106, 269, 207, -127, -485, -467, 84, 800,
     960, 118, -1301, -2034, -807, 2592, 6855, 9809, 9809, 6855, 2592, -807, -2034, -1301, 118, 960,
     800, 84, -467, -485, -127, 207, 269, 106, -76, -130, -66, 20, 56, 37, -2, -31
+};
+/* Levels the sum of two steps at 25 kS/s, for MON_BETWEEN; Q14, twice as the sum is halved */
+static const int16_t k_between[MON_BTAPS] = {
+    17, -28, -65, 235, -94, 153, 913, -1219, 140, 39, -7002, 4932, 20396, 4932, -7002, 39,
+    140, -1219, 913, 153, -94, 235, -65, -28, 17
 };
 /* FFT factors, Q15: imaginary part first */
 static const int16_t k_mon_tw[MON_M] = {

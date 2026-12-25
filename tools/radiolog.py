@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dsplink as L, mentions, packetmap
+import dsplink as L, mentions, packetmap, sstv
 import pskreporter as P
 from isspass import place
 
@@ -20,12 +20,13 @@ CHUNK = 1344                                        # bytes: 672 samples, a mult
 FS, AUDIO, BLOCK_S = 12500, 320, 0.0256
 FOLDER = os.environ.get("RADIO_LOG") or os.path.join(
     os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "C6472-radio")
-USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK = 1, 0, 2, 3, 4, 5            # modes in src/monitor.h
-CHANNELS = [("SSB", 144.300, "SSB calling, upper sideband"), ("S-EMG", 144.525, "Local emergency simplex")]
+USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN = 1, 0, 2, 3, 4, 5, 6, 7   # modes in src/monitor.h
+CHANNELS = [("SSB", 144.300, "SSB calling, upper sideband"), ("SSTV", 144.5, "SSTV pictures, calling frequency of IARU Region 1"),
+            ("S-EMG", 144.525, "Local emergency simplex")]
 CHANNELS += [("S%d" % (8 + i), round(145.2 + i * 0.025, 3),
               "Calling channel" if i == 12 else "Simplex, net of the North Dublin Radio Club" if i == 15 else "Simplex") for i in range(16)]
-CHANNELS.insert(3, ("V17", 145.2125, "EI2MOG Dundalk Amateur Radio Society"))        # between S8 and S9: busy here
-CHANNELS.insert(7, ("V23", 145.2875, "EI2AIR Dunshaughlin, EchoLink"))
+CHANNELS.insert(4, ("V17", 145.2125, "EI2MOG Dundalk Amateur Radio Society"))        # between S8 and S9: busy here
+CHANNELS.insert(8, ("V23", 145.2875, "EI2AIR Dunshaughlin, EchoLink"))
 # Repeater outputs: all on each frequency in the list of irts.ie, 28/11/2026. The link of EI2TKR and EI2SBR: from the user.
 CHANNELS += [("RV48", 145.6, "EI2TRR Three Rock / EI2TGR Kiltimagh / GB3LY Limavady"), ("RV49", 145.6125, "EI2CYR Castleblaney"),
              ("RV50", 145.625, "EI2KMR Killeenadeema"),
@@ -34,8 +35,10 @@ CHANNELS += [("RV48", 145.6, "EI2TRR Three Rock / EI2TGR Kiltimagh / GB3LY Limav
              ("RV58", 145.725, "EI2REG Ardagh / GB3NI Belfast"), ("RV59", 145.7375, "GB3CP Fermanagh"),
              ("RV60", 145.75, "EI2MGR Mullaghanish / EI2JPG Barnesmore Gap (C4FM)"), ("RV61", 145.7625, "EI2KPR Kippure"),
              ("RV62", 145.775, "EI2SBR Sliabh Bán, Shannon Basin Radio Club, linked to EI2TKR / GB3WT Omagh"),
-             ("ISS-V", 145.8, "Voice and pictures (SSTV) from the International Space Station")]
+             ("ISS-V", 145.8, "Voice and pictures (SSTV) from the International Space Station"),
+             ("SONATE", 145.88, "Pictures (SSTV) from the satellite SONATE-2, Würzburg"), ("CSS", 145.985, "Voice and pictures (SSTV) from the Chinese Space Station")]
 SSB = 0                                             # index of the one USB channel
+PICTURES = {i for i, c in enumerate(CHANNELS) if c[0] in ("SSTV", "ISS-V", "SONATE", "CSS")}     # their squelch stays open for 30 s, and pictures are looked for
 SSB_LATE = 243                                      # blocks: core 4 looks ahead to tune it (SB_AFTER in src/rxlink.h)
 
 
@@ -51,7 +54,7 @@ def bin_of(mhz):
 
 
 BINS = [bin_of(c[1]) for c in CHANNELS]
-# Mirrors of each other (see Slip): S12 and APRS, S23 and S-EMG, ISS-V and SSB. No CENTRE avoids all; is_leak() in monitor.c helps.
+# Mirrors of each other (see Slip): S12 and APRS, S23 and S-EMG, ISS-V and SSB, SSTV and RV48. No CENTRE avoids all; is_leak() in monitor.c helps.
 APRS = ("APRS", 144.8, "1200 baud packet, decoded on DSP core 1")
 FT8 = ("FT8", 144.174, "FT8, decoded on DSP core 2")
 CW = ("CW", 144.05, "CW calling, Morse decoded on DSP core 3")
@@ -60,7 +63,7 @@ ISS = ("ISS", 145.825, "APRS from the International Space Station during passes,
 QPSK = ("PACKET", 144.95, "3600 bit/s packet (QPSK, IL2P), decoded on DSP core 5")
 IDENT = 2                                           # index below: how the stations of QPSK identify, 1200 baud
 PACKETS = [APRS, ISS, ("PACKET", 144.95, "1200 baud identification")]                               # at most PK_CH in src/packet.h
-LIST = [(b, USB if i == SSB else FM) for i, b in enumerate(BINS)] + [(bin_of(c[1]), PACKET) for c in PACKETS] + [(bin_of(FT8[1]), MODE_FT8), (bin_of(CW[1]), MODE_CW), (bin_of(QPSK[1]), MODE_QPSK)]
+LIST = [(b, USB if i == SSB else BETWEEN if CHANNELS[i][0] == "SONATE" else PICTURE if i in PICTURES else FM) for i, b in enumerate(BINS)] + [(bin_of(c[1]), PACKET) for c in PACKETS] + [(bin_of(FT8[1]), MODE_FT8), (bin_of(CW[1]), MODE_CW), (bin_of(QPSK[1]), MODE_QPSK)]
 
 
 class Radio(L.Client):
@@ -386,6 +389,38 @@ def clean(blocks):
     peak = max(1.0, sorted(abs(v) for v in out)[int(0.999 * (len(out) - 1))])
     g = min(12.0, 22000.0 / peak)
     return array.array("h", [int(max(-32767, min(32767, v * g))) for v in out]), None
+
+
+def steady(blocks):
+    """Blocks of a channel with a long squelch, ready for clean(): without the offset that Doppler
+    gives, and with the pauses, in which there is only noise, cut to one second."""
+    out, mean, quiet = [], None, 0
+    for sig, pcm in blocks:
+        quiet = 0 if sig else quiet + 1
+        if sig:
+            m = sum(pcm) / len(pcm)
+            mean = m if mean is None else mean + 0.1 * (m - mean)
+            out.append((sig, [v - mean for v in pcm]))
+        elif quiet <= 40:
+            out.append((sig, pcm))
+    return out
+
+
+def uncut(blocks):
+    """The sound of pictures as it came, only without the offset and the noise at the end. As clean()."""
+    last = max(i for i, b in enumerate(blocks) if b[0])
+    x, mean = [], sum(blocks[0][1]) / AUDIO
+    for _, pcm in blocks[:last + 1]:
+        for v in pcm:
+            mean += 0.015 * (v - mean)
+            x.append(v - mean)
+    g = 16000.0 / max(1.0, sorted(abs(v) for v in x[::7])[int(0.98 * len(x[::7]))])
+    return array.array("h", [int(max(-32767, min(32767, v * g))) for v in x]), None
+
+
+def picture(wav, n):
+    """The file of picture n, from 1, of a recording."""
+    return "%s_%d.png" % (wav[:-4], n)
 
 
 def outline(pcm, points=160):
@@ -797,6 +832,8 @@ class SlotClock:
 class Log:
     """Turns audio blocks into WAV files and lines of log.jsonl."""
     MAX_BLOCKS = 23400                                  # 10 minutes in one file
+    MAX_PICTURES = 46800                                # 20 where pictures are sent: a long one must not be cut
+    GAP = 400                                           # blocks that may be missing there: 10 s
     KEEP_DAYS = 10                                      # older recordings are deleted
 
     def __init__(self, folder=FOLDER, on_entry=None):
@@ -837,7 +874,10 @@ class Log:
                     self.close(c)
             return
         t = self.open.get(c)
-        if t and (block != t["next"] or len(t["blocks"]) >= self.MAX_BLOCKS):
+        if t and c in PICTURES and 0 < block - t["next"] <= self.GAP:      # lost ones: keep the time, or the picture shifts
+            t["blocks"] += [(0, array.array("h", bytes(2 * AUDIO)))] * (block - t["next"])
+            t["next"] = block
+        if t and (block != t["next"] or len(t["blocks"]) >= (self.MAX_PICTURES if c in PICTURES else self.MAX_BLOCKS)):
             self.close(c)
             t = None
         if not t:
@@ -853,7 +893,7 @@ class Log:
 
     def tick(self, block):
         """Close the channels that have been quiet since `block`."""
-        for c in [c for c, t in self.open.items() if t["next"] < block and c != SSB]:       # its gate closes that one
+        for c in [c for c, t in self.open.items() if t["next"] < block - (self.GAP if c in PICTURES else 0) and c != SSB]:       # its gate closes that one
             self.close(c)
 
     def finish(self):
@@ -891,6 +931,11 @@ class Log:
                             os.remove(p[:-4] + ".json")     # its transcript
                         except OSError:
                             pass
+                        for i in range(len(e.get("pictures") or [])):
+                            try:
+                                os.remove(picture(p, i + 1))
+                            except OSError:
+                                pass
                         try:
                             os.rmdir(os.path.dirname(p))    # only works when empty
                         except OSError:
@@ -925,8 +970,30 @@ class Log:
             finally:
                 self.work.task_done()
 
+    def _pictures(self, blocks):
+        """Pictures in one transmission, [] if there are none or the decoder is not built."""
+        if not sstv.ready():
+            return []
+        try:
+            return sstv.pictures(b"".join(p.tobytes() for _, p in blocks), FS)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:      # still save the sound
+            self.counts["errors"] += 1
+            print("Could not look for pictures: %s" % e, file=sys.stderr)
+            return []
+
+    def pictures(self, n=100):
+        """The newest pictures, newest first."""
+        with self.lock:
+            return [dict(p, id=e["id"], n=i + 1, channel=e["channel"], mhz=e["mhz"], db=e["db"])
+                    for e in reversed(self.entries) if e.get("pictures") for i, p in reversed(list(enumerate(e["pictures"])))][:n]
+
     def _save(self, c, t):
-        pcm, why = (clean_ssb if c == SSB else clean)(t["blocks"])
+        found = []
+        if c in PICTURES:
+            found = self._pictures(t["blocks"])
+            pcm, why = (uncut if found else lambda b: clean(steady(b)))(t["blocks"])
+        else:
+            pcm, why = (clean_ssb if c == SSB else clean)(t["blocks"])
         if why:
             self.counts[why] += 1
             return
@@ -944,6 +1011,13 @@ class Log:
         e = {"id": key, "time": time.strftime("%Y-%m-%d %H:%M:%S", when), "channel": name, "mhz": mhz,
              "place": place, "seconds": round(len(pcm) / FS, 1), "db": dbfs(t["power"]), "file": rel,
              "wave": outline(pcm)}
+        if found:
+            e["pictures"] = []
+            for i, (p, rgb) in enumerate(found):
+                with open(picture(os.path.join(self.folder, rel), i + 1), "wb") as f:
+                    f.write(sstv.png(p["w"], p["h"], rgb))
+                e["pictures"].append(dict(p, time=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"] + p["at"]))))
+            self.counts["pictures"] += len(found)
         if t.get("tuned"):
             e["tuned"], e["tuned_sure"] = stations(t["tuned"])
         with self.lock:
@@ -978,7 +1052,7 @@ class Transcriber:
     def _next(self):
         """The newest recording without a transcript: (id, path), or None."""
         with self.log.lock:
-            todo = [(e["id"], os.path.join(self.log.folder, e["file"])) for e in reversed(self.log.entries)]
+            todo = [(e["id"], os.path.join(self.log.folder, e["file"])) for e in reversed(self.log.entries) if not e.get("pictures")]
         with self.lock:
             for k in set(self.done) - {t[0] for t in todo}:     # deleted recordings
                 del self.done[k]

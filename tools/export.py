@@ -8,7 +8,8 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 6px}table{borde
 th,td{text-align:left;vertical-align:top;padding:5px 10px 5px 0;border-bottom:1px solid #ccc}th{border-color:#777}
 .n{text-align:right;white-space:nowrap}.t{white-space:nowrap}small{color:#555}code{font-size:11px;overflow-wrap:anywhere}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 16px;margin:12px 0}dt{color:#555}dd{margin:0}
-@media print{body{margin:0;max-width:none}tr{break-inside:avoid}a{color:inherit;text-decoration:none}}"""
+@media print{body{margin:0;max-width:none}tr{break-inside:avoid}a{color:inherit;text-decoration:none}}
+img{max-width:100%;height:auto}"""
 
 
 def seconds(t):
@@ -78,16 +79,28 @@ def build(log, start, end, channel="", note="", places=None, now=None):
                     continue
                 sums.append((digest.hexdigest(), name))
                 text, first = spoken(wav)
+                shown = []
+                for i, p in enumerate(e.get("pictures") or []):
+                    try:
+                        with open("%s_%d.png" % (wav[:-4], i + 1), "rb") as a:
+                            b = a.read()
+                    except OSError:
+                        continue
+                    shown.append(("pictures/%s_%d.png" % (os.path.basename(wav)[:-4], i + 1), p))
+                    put(shown[-1][0], b)
                 place = places.get(e["channel"], e["place"])
                 rows.append([e["time"], utc(e["time"]), e["channel"], "%.4f" % e["mhz"], place, e["seconds"], e["db"],
-                             text or "", "yes" if first is not None else "", first or "", name, digest.hexdigest(), tuned(e)])
+                             text or "", "yes" if first is not None else "", first or "", name, digest.hexdigest(), tuned(e), " ".join(s[0] for s in shown)])
                 said = h(text) if text else "<small>%s</small>" % ("No words recognised" if text == "" else "Not transcribed")
+                if e.get("pictures"):
+                    said = "".join('<a href="%s"><img src="%s" alt="SSTV picture"></a><br><small>SSTV picture, %s, %d of %d lines, from %s</small><br>'
+                                   % (h(f), h(f), h(p["mode"]), p["h"], p["of"], h(p["time"])) for f, p in shown) or "<small>The picture is missing</small>"
                 if first is not None:
                     said += "<br><small>Corrected by a person. The computer had written: %s</small>" % h(first or "nothing")
                 lines.append('<tr><td class="t">%s<br><small>%s UTC</small></td><td>%s<br><small>%.4f MHz<br>%s</small></td><td class="n">%s s</td><td class="n">%s dB</td>'
                              '<td>%s<br><a href="%s">%s</a><br><code>SHA-256 %s</code></td></tr>'
                              % (h(e["time"]), h(utc(e["time"])), h(e["channel"]), e["mhz"], h(place) + (h("; tuned " + tuned(e)) if "tuned" in e else ""), h(e["seconds"]), h(e["db"]), said, h(name), h(name), digest.hexdigest()))
-            put("recordings.csv", table(["time_local", "time_utc", "channel", "mhz", "place", "seconds", "level_db", "text", "corrected_by_a_person", "text_by_computer", "file", "sha256", "tuned_off_channel"], rows))
+            put("recordings.csv", table(["time_local", "time_utc", "channel", "mhz", "place", "seconds", "level_db", "text", "corrected_by_a_person", "text_by_computer", "file", "sha256", "tuned_off_channel", "pictures"], rows))
             more = []
             for title, name, rec, keys in data if not channel else ():
                 got = [e for e in reversed(rec.newest(1000000)) if start <= e["time"] <= end]
@@ -111,6 +124,7 @@ def build(log, start, end, channel="", note="", places=None, now=None):
                 "<li>Times are those of the receiving PC's clock when a transmission began.</li>"
                 "<li>The recordings are made for listening, not raw radio samples: tones below 300 Hz and parts with only Morse identification or tones were taken out, the "
                 "volume was evened, and stations closer than the filters allow can be mixed. Length is what was kept.</li>"
+                "<li>SSTV pictures are decoded by a program from the sound beside them. Noise and fading leave wrong colours and lines; a picture does not prove who sent it.</li>"
                 "<li>Levels are in dB under the receiver's largest signal. They are not calibrated field strengths.</li>"
                 "<li>Frequencies are those of the channel. They are not a measurement of the transmitter. "
                 "SSB voice is tuned by a program, usually within 30 Hz; the offset it chose is given.</li>"

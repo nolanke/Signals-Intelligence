@@ -61,7 +61,7 @@ exporting = threading.Lock()                            # one at a time
 door = gate.Login(R.FOLDER)
 guests = gate.Login(R.FOLDER, "guest", "guest", "; Secure")     # of the public address
 mail = mentions.Mail(R.FOLDER)                          # sends nothing until run()
-iss = isspass.Passes(R.FOLDER)                          # downloads nothing until run()
+iss, sonate = isspass.Passes(R.FOLDER), isspass.Passes(R.FOLDER, which=isspass.SONATE)                          # downloads nothing until run()
 
 
 def load_dsp():
@@ -216,6 +216,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(d[a:b + 1])
 
+    def send_picture(self, key, n):
+        with log.lock:
+            e = next((e for e in log.entries if e["id"] == key), None)
+        try:
+            if not 1 <= int(n) <= len(e["pictures"]):
+                raise KeyError(n)
+            with open(R.picture(os.path.join(R.FOLDER, e["file"]), int(n)), "rb") as f:
+                d = f.read()
+        except (TypeError, ValueError, KeyError, OSError):
+            return self.send(404, {"error": "no such picture"})
+        self.send(200, d, "image/png")
+
     def send_export(self, q):
         """A ZIP for evidence or reports. count=1: only how much it would be."""
         start, end, channel = (q.get(k, [""])[0] for k in ("from", "to", "channel"))
@@ -293,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/qpsk":                         # newest first
             self.send(200, {"entries": log.qpsk.newest(200), "report": log.qpsk.reporter.state()})
         elif u.path == "/api/iss":                          # passes in the next 24 hours
-            self.send(200, iss.state())
+            self.send(200, dict(iss.state(), sonate=sonate.state()))
         elif u.path == "/api/activity":                     # lowest frequency first
             self.send(200, {"entries": log.activity.entries(), "levels": log.activity.levels(), "data": [R.APRS, R.ISS, R.FT8, R.CW, R.QPSK],
                             "step": R.STEP, "from": R.CENTRE - R.Activity.EDGE * R.STEP,
@@ -302,6 +314,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, log.activity.waterfall())
         elif u.path == "/api/export" and not self.public:   # guests listen, they do not take it all away
             self.send_export(q)
+        elif u.path == "/api/pictures":                     # SSTV, newest first
+            self.send(200, {"entries": log.pictures(), "ready": R.sstv.ready()})
+        elif u.path == "/api/picture":
+            self.send_picture(q.get("id", [""])[0], q.get("n", ["1"])[0])
         elif u.path == "/api/audio":
             self.send_audio(q.get("id", [""])[0])
         else:
@@ -418,6 +434,7 @@ if __name__ == "__main__":
     texts = R.Transcriber(log, found=mail.add)
     threading.Thread(target=mail.run, daemon=True).start()
     threading.Thread(target=iss.run, daemon=True).start()
+    threading.Thread(target=sonate.run, daemon=True).start()
     if not o.no_start:
         start(o.gain)
     print("Serving http://%s:%d  (Ctrl+C to stop)" % (HOST, PORT), flush=True)

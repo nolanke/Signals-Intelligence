@@ -2,7 +2,7 @@
 
 Main application: records FM voice on the 25 kHz channels of the 2 m band and
 upper sideband (USB) voice on 144.300 MHz, and decodes FT8 (144.174), CW (144.050)
-APRS (144.800, and the ISS on 145.825) and 3600 baud packet (144.950), all at once.
+APRS (144.800, and the ISS on 145.825), 3600 baud packet (144.950) and SSTV pictures (144.500 and satellites), all at once.
 RTL-SDR dongle -> this PC -> Ethernet -> DSP (filters, FM squelch, FM
 and SSB demodulators) -> this PC
 (drops CW identification, WAV files, web dashboard). 2 m only, by the user's
@@ -40,8 +40,10 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
   `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
-  CW of known text, strength and speed, ISS passes, the watch list and callsigns, and
+  SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, ISS passes, the watch list and callsigns, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
+- `py -3.13 build.py sstv` - `build/sstv_rx.exe`, the picture decoder for this PC. Needs a C++ compiler (made from
+  `CC`; Zig's works). Without it, or after `clean`, sound is recorded but no pictures; net-test builds it too
 - `py -3.9 build.py net-dsp` - `build/c6472_net.out` (cores 0, 1), `c6472_ft8.out`
   (core 2), `c6472_cwrx.out` (core 3), `c6472_ssb.out` (core 4) and `c6472_qpsk.out` (core 5); start them on the board with
   `debug/run_net.js` (launcher line below), which leaves them running
@@ -93,10 +95,12 @@ compiler is missing, say so; do not report that build as passing.
 - `tests/il2p_model.py` - IL2P written from its specification, not from `qpsk.c`; gives the
   specification's three examples exactly
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
-- `tools/isspass.py` - ISS pass times; `tools/mentions.py` - watch list and email
+- `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
 - `third_party/ft8_lib` - FT8 synchronisation, error correction and messages, MIT
   licence, C99. Its README.txt names the two changes. `ft8.c` and `ft8fine.c` use its headers and are
   C99 too; everything else stays C89
+- `third_party/mmsstv` - MMSSTV's SSTV receiver and transmitter as a library, LGPL v3, unchanged. `tools/sstv_rx.cpp` -
+  the program around it (C++11); `tools/sstv.py` - starts it, writes PNG files
 - `tests/ft8/` - two off-air FT8 recordings from ft8_lib and WSJT-X's decodes of them
 - `tools/radiolog.py` - `CHANNELS` list, dongle, CW removal (`frames`, `split`),
   WAV files and `log.jsonl`
@@ -163,7 +167,8 @@ No `login.json`: no password.
   strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
 - `GET /api/export?from=&to=&channel=&note=[&count=1]` - ZIP for evidence or reports
   (`tools/export.py`): report, WAV files, tables, SHA-256 sums. Not for guests
-- `GET /api/iss` - ISS passes of 10 degrees or more in the next 24 hours
+- `GET /api/pictures` - newest 100 SSTV pictures; `GET /api/picture?id=&n=` - one as PNG
+- `GET /api/iss` - ISS passes of 10 degrees or more in the next 24 hours; `sonate`: those of SONATE-2
 - `GET /api/audio?id=` - the WAV file, with byte ranges
 - `POST /api/start?gain=`, `POST /api/stop`. Other sites' POSTs are refused
 
@@ -174,7 +179,8 @@ No `login.json`: no password.
   RV48, RV49, RV50, RV52, RV54, RV56, RV58, RV59, RV60, RV61 and RV62 (145.600-145.775; RV56 and
   RV62 are linked and carry the same audio; names from the list of irts.ie, 28/11/2026), V17 (145.2125, EI2MOG Dundalk
   Amateur Radio Society), V23 (145.2875, EI2AIR Dunshaughlin, EchoLink), ISS-V (145.800, voice and SSTV pictures of
-  the space station, as sound only) and USB on 144.300. RV50, RV58, RV59, V23, S23 and ISS-V: since 2026-12-25. Dongle centre 145.050 MHz, 2.4 MS/s.
+  the space station), SONATE (145.880, pictures of SONATE-2), CSS (145.985, the Chinese Space Station), SSTV (144.500, calling frequency for
+  pictures) and USB on 144.300. RV50, RV58, RV59, V23, S23, SSTV and the satellites: since 2026-12-25. Dongle centre 145.050 MHz, 2.4 MS/s.
 - Dongle gain 36 dB, since 2026-12-25; 25 before. At 25 its own noise hid weak signals: from 25 to 36 the
   noise rises by 7 dB, a signal by 11 (EI4FNB: 14 dB over the noise, then 18). Above 36 little more is won.
   Levels are therefore 11 dB higher than in older recordings. The strongest repeater comes in at -17 dB, nothing clipped.
@@ -189,7 +195,7 @@ No `login.json`: no password.
   above -21 dB do not count: 144.950 (local, -7 dB) overloads the dongle, which mirrors it
   in a good stream too. Until then two rules help: a channel stays shut if its mirror
   frequency is 3 dB stronger; and if two channels on the list mirror each other (S12 and APRS, S23 and S-EMG, ISS-V and
-  SSB), neither FM channel opens while they carry one signal (`m_image`). Before that APRS opened S12, 2026-12-25. No other
+  SSB, SSTV and RV48), neither FM channel opens while they carry one signal (`m_image`). Before that APRS opened S12, 2026-12-25. No other
   centre is free of such pairs. Images of strong signals still show in the list of active frequencies: 144.325 is RV62.
 - FM squelch: envelope steadiness, mean(p^2)/mean(p)^2, 1 for FM and 2 for noise,
   so it does not depend on the level. 5 or more opening in the same 25.6 ms are
@@ -202,6 +208,19 @@ No `login.json`: no password.
   was right in every 2.2 s and 4 s call tried, but is no guarantee: real contacts are untested. If it finds nothing it keeps the last
   tuning, or 0 after a minute. Two steady tones or FM on 144.300 can move it; noise, a
   carrier and CW do not. Noise that repeats is a pitch to it: tests need noise that does not.
+- SSTV pictures, by the user's choice (2026-12-25), on SSTV, ISS-V, SONATE and CSS (`PICTURES` in `radiolog.py`). The DSP
+  holds their squelch open until 30 s without a signal (`MON_PICTURE`, `HOLD`), and `Log` fills lost blocks with silence, as
+  a gap would shift the picture. At the end of the transmission `sstv_rx` looks for pictures: all of MMSSTV's modes but
+  AVT 90 and the narrow ones (36: Robot, Scottie, Martin, PD, P, MR, MP, ML, SC2, B/W). The library alone also starts on
+  noise or voice, so the 1200 Hz line sync must be there too: no false picture in 336 real recordings, 2026-12-25. A
+  picture whose header was missed is found by its line sync. Doppler, an offset after the FM
+  detector, is taken out: 5 kHz either way was tried through the whole chain (3.4 kHz is the most the ISS gives).
+- SONATE-2 is halfway between two steps, so with Doppler it would leave either. `MON_BETWEEN` adds both steps in phase and
+  levels the sum (`between()`): mean error of a test picture 7 of 255, 26 when it only took the stronger step.
+- Satellites with SSTV on 2 m, checked 2026-12-25 (status.amsat.org, amsat.org "Image satellites", db.satnogs.org): ISS and
+  SONATE-2 only, both by schedule. CSS is in the SatNOGS list, but AMSAT does not have it. The others are on 70 cm.
+- A recording with pictures keeps its sound uncut and gets no transcript. PNG files lie beside the WAV
+  (`<id>_1.png`), go with it after 10 days, and are in the export. Guests see them too.
 - The DSP sends all of the USB audio; `SsbGate` in `radiolog.py` opens when
   the upper sideband is 3 dB above its usual noise and above the lower sideband,
   and closes 1.5 s after the last syllable.
@@ -222,9 +241,9 @@ No `login.json`: no password.
 - ISS, 145.825 MHz: the same receivers again, on core 1, but without that filter. Doppler (3.4 kHz at most) is a
   steady offset after the FM discriminator; `pk_poll()` takes the mean away. Without
   that nothing decodes at the largest shift.
-- ISS passes: `tools/isspass.py`, own SGP4, checked against the sgp4 and skyfield
+- Passes of the ISS and SONATE-2: `tools/isspass.py`, own SGP4, checked against the sgp4 and skyfield
   libraries (not needed to run). Orbit from celestrak.org every 3 days, agreed with the
-  user; kept in `iss.json`. The locator comes from `station.json` and is never sent.
+  user; kept in `iss.json` and `sonate.json`. SONATE-2 is at about 330 km and sinking (2026-12-25): when it is gone, take it out. The locator comes from `station.json` and is never sent.
 - FT8, 144.174 MHz USB, audio 200-3000 Hz: core 2. The PC tells the DSP where the UTC
   15 s periods start (`SlotClock`: the smallest delay of the samples), so this PC's clock
   must be right within about 1 s. The library finds candidates; `ft8fine.c` decodes them with the
@@ -296,8 +315,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 
 | Core | Image | Job | Code | Tables | Data | Stack, heap | L2 free | Load, live | Load, board test |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | net | Filter bank, FM, squelch, Ethernet | 33 + 8 | 8 | 510 | 8 | 25 | 57-58% | 151 of 260 cycles per sample |
-| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 25 | 2.5% | 2.7% |
+| 0 | net | Filter bank, FM, squelch, Ethernet | 34 + 8 | 8 | 523 | 8 | 9 | 60% | 159 of 260 cycles per sample |
+| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 9 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
 | 3 | cwrx | CW | 14 + 12 | 3 | 301 | 16 | 237 | 2.3% | 2.4% |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
@@ -309,8 +328,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - No `printf` in the net image: with its heap and buffers it took 34 KB. `run_net.js` reads `g_done` instead. The
   bench, APRS and CW programs still print; `build.py` gives them a heap of 8 KB.
 - `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
-- A recorded channel costs 4 KB and almost no time. All 38 places (`MON_CH`: 32 channels, 6 decoders) are taken. For
-  more, raise it: there is room for about 6. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
+- A recorded channel costs 4 KB and almost no time. All 41 places (`MON_CH`: 35 channels, 6 decoders) are taken. For
+  more, raise it: there is room for 2. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
 - RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 405 KB free. DDR2 is not used: slow without cache.
 - Core 4 is short of memory, not of time. Cores 3 and 5 have the most room.
 - Compiler: cl6x 8.5.0, `-mv6400+ -O3`. Only `monitor.c` and `kernels.c` use intrinsics; the rest is plain C.
@@ -343,7 +362,7 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 | The same, synthetic at 4 dB | 12 of 48 | 46 of 48 |
 | Dongle gain 25 -> 36 dB: EI4FNB over the noise | 14 dB | 18 dB |
 | 1200 baud: window 10 -> 13 samples, filter before the detector | real identifications had wrong bits | decoded live |
-| No printing in the net image: free memory of core 0 | 7 KB | 41 KB (25 with the 4 channels added after) |
+| No printing in the net image: free memory of core 0 | 7 KB | 41 KB (9 with the 7 channels added after) |
 | Functions nobody calls left out: free memory of cores 2, 3 and 5 | 63, 229, 331 KB | 81, 237, 334 KB |
 | Page: 304 answers and gzip, each viewer | 340 kB/s | 2 kB/s |
 
@@ -487,6 +506,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - [ ] A watch list email received
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
   through the whole chain
+- [x] SSTV: synthetic pictures in 36 modes, on the PC, 2026-12-25
+- [ ] A real SSTV picture, from 144.500 or a satellite
 - [ ] CW on 144.050 decoded off the air
 - [x] SSB tuning on core 4 of the board, 2026-12-24: synthetic voice at -1000, -370, 0, +640
   and +1000 Hz, 6 to 20 dB, tuned exactly, same audio as the PC; runs live, none lost or late

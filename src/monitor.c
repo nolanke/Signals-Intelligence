@@ -13,6 +13,7 @@
 static int at(int b) { return b < 0 ? b + MON_M : b >= MON_M ? b - MON_M : b; }
 #define HIST (2 * (MON_TAPS - MON_HOP))
 #define HANG 20                 /* blocks a channel stays open: 0.5 s */
+#define HOLD 1172               /* the same for pictures: 30 s */
 #define OPEN_RATIO  320         /* 1.25: see block_level() */
 #define CLOSE_RATIO 384         /* 1.5 */
 #define BAND_CROWD 12           /* the same, for the list of all frequencies */
@@ -29,6 +30,7 @@ static int16_t m_f[2 * MON_M], m_g[2 * MON_M];
 static int16_t m_iq[MON_CH][2 * MON_BLK];
 static int16_t m_fm[MON_CH][MON_ATAPS - 2 + MON_BLK];
 static int m_hang[MON_CH];
+static int16_t m_two[2 * (MON_BTAPS - 1 + MON_BLK)];    /* MON_BETWEEN: half the sum of its two steps */
 static int m_fill, m_odd;
 static uint32_t m_block;
 mon_level_t g_mon_level[MON_CH];
@@ -62,11 +64,12 @@ void mon_init(void)
 
 int mon_channels(const int8_t *list, int n)
 {
-    int c, usb = 0, pk = 0;
+    int c, usb = 0, pk = 0, two = 0;
     if (n < 1 || n > MON_CH) return 0;
     for (c = 0; c < n; c++) {
         if (list[2 * c] < -MON_M / 2 || list[2 * c] >= MON_M / 2) return 0;
-        if (list[2 * c + 1] < MON_FM || list[2 * c + 1] > MON_QPSK) return 0;
+        if (list[2 * c + 1] < MON_FM || list[2 * c + 1] > MON_BETWEEN ) return 0;
+        if (list[2 * c + 1] == MON_BETWEEN && (two++ || list[2 * c] >= MON_M / 2 - 1)) return 0;
         if (list[2 * c + 1] == MON_USB && usb++) return 0;
         if (list[2 * c + 1] == MON_PACKET && ++pk > PK_CH) return 0;
     }
@@ -112,7 +115,9 @@ static void block_level(const int16_t *RESTRICT x, mon_level_t *l)
 static int is_leak(int c)
 {
     int b = g_mon_level[c].bin, d;
-    uint32_t p = g_mon_band[at(b)].power;
+    uint32_t p;
+    if (g_mon_level[c].mode == MON_BETWEEN && g_mon_band[at(b + 1)].power > g_mon_band[at(b)].power) b++;
+    p = g_mon_band[at(b)].power;
     if (b > -MON_HOP && b < MON_HOP && m_image[b < 0 ? -b : b]) {
         for (d = 0; d < g_mon_nch; d++) if (g_mon_level[d].bin == -b) return 1;
     }
@@ -177,13 +182,27 @@ static void demod(int c, int sig)
     g_mon_count++;
 }
 
+/* The sum of two steps is louder where they overlap: make it level, 8 kHz to both sides. */
+static void between(int16_t *RESTRICT y)
+{
+    int k, j;
+    for (k = 0; k < 2 * MON_BLK; k++) {
+        int32_t a = 1 << 13;
+        for (j = 0; j < MON_BTAPS; j++) a += m_two[k + 2 * j] * k_between[j];
+        a >>= 14;
+        y[k] = (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a);
+    }
+    for (k = 0; k < 2 * (MON_BTAPS - 1); k++) m_two[k] = m_two[2 * MON_BLK + k];
+}
+
 static void block(void)
 {
     static uint8_t sig[MON_CH];
     int c, k, fresh = 0, pk = 0;
+    for (c = 0; c < g_mon_nch; c++) if (g_mon_level[c].mode == MON_BETWEEN) between(m_iq[c]);
     for (c = 0; c < g_mon_nch; c++) block_level(m_iq[c], &g_mon_level[c]);
     for (c = 0; c < g_mon_nch; c++) {
-        sig[c] = (uint8_t)(g_mon_level[c].mode == MON_FM && g_mon_level[c].ratio < (m_hang[c] ? CLOSE_RATIO : OPEN_RATIO) && !is_leak(c));
+        sig[c] = (uint8_t)((g_mon_level[c].mode == MON_FM || g_mon_level[c].mode >= MON_PICTURE) && g_mon_level[c].ratio < (m_hang[c] ? CLOSE_RATIO : OPEN_RATIO) && !is_leak(c));
         if (sig[c] && !m_hang[c]) fresh++;
     }
     for (c = 0; c < g_mon_nch; c++) {
@@ -196,7 +215,7 @@ static void block(void)
             if (fresh >= CROWD) sig[c] = 0;
             else for (k = 0; k < MON_ATAPS - 2; k++) m_fm[c][k] = 0;
         }
-        if (sig[c]) m_hang[c] = HANG;
+        if (sig[c]) m_hang[c] = g_mon_level[c].mode >= MON_PICTURE ? HOLD : HANG;
         g_mon_level[c].open = sig[c];
         if (m_hang[c]) { demod(c, sig[c]); m_hang[c]--; }
     }
@@ -407,6 +426,20 @@ void mon_run(const uint8_t *RESTRICT u, int n)
             int b = at(g_mon_level[c].bin), s = (b & m_odd) ? -1 : 1;
             m_iq[c][2 * m_fill] = (int16_t)(s * m_g[2 * b + 1]);
             m_iq[c][2 * m_fill + 1] = (int16_t)(s * m_g[2 * b]);
+            if (g_mon_level[c].mode == MON_BETWEEN) {
+                /* The centre moves up by half a step, a quarter of the sample rate: turn this step
+                   by -90 degrees a sample and the next one by 90. In phase, as the filter's delay is
+                   8 turns of 12.5 kHz. */
+                int16_t *o = m_two + 2 * (MON_BTAPS - 1 + m_fill);
+                int b2 = at(b + 1), s2 = (b2 & m_odd) ? -1 : 1;
+                int i1 = s * m_g[2 * b + 1], q1 = s * m_g[2 * b], i2 = s2 * m_g[2 * b2 + 1], q2 = s2 * m_g[2 * b2];
+                switch (m_fill & 3) {
+                case 0: o[0] = (int16_t)((i1 + i2) >> 1); o[1] = (int16_t)((q1 + q2) >> 1); break;
+                case 1: o[0] = (int16_t)((q1 - q2) >> 1); o[1] = (int16_t)((i2 - i1) >> 1); break;
+                case 2: o[0] = (int16_t)((-i1 - i2) >> 1); o[1] = (int16_t)((-q1 - q2) >> 1); break;
+                default: o[0] = (int16_t)((q2 - q1) >> 1); o[1] = (int16_t)((i1 - i2) >> 1);
+                }
+            }
         }
         band_add(m_g);
         if (m_fill & 1) twin_add(m_g);

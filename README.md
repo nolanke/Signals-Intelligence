@@ -21,11 +21,13 @@ Set `C6X_CGT` to the compiler folder if it is not found automatically.
 Records FM voice on the 25 kHz channels of the 2 m band and upper sideband on
 144.300 MHz (tuned by itself for stations up to 1 kHz off frequency, about 6 s late), all at once, leaves out CW identification, and shows each recording
 with its waveform. Decodes FT8 on 144.174, CW on 144.050, 3600 baud packet and 1200 baud identification on 144.950, and 1200 baud APRS on
-144.800 MHz and from the ISS on 145.825 MHz. Also lists every frequency from 143.8875 to 146.2125 MHz where a
+144.800 MHz and from the ISS on 145.825 MHz. SSTV pictures on 144.500 and from the ISS (145.800), SONATE-2 (145.880) and
+the Chinese Space Station (145.985) are saved as PNG files, once `py -3.13 build.py sstv` has built the decoder
+(MMSSTV's, needs a C++ compiler or Zig, see `CC`). Also lists every frequency from 143.8875 to 146.2125 MHz where a
 signal or carrier was heard, with a waterfall of the last 24 hours. "Export..." makes a ZIP
 of recordings, tables and a report, with check sums. For text of what was said, run
-`tools/setup_whisper.ps1` once; the audio never leaves this PC. ISS pass times
-need your locator in `station.json` and an orbit downloaded from celestrak.org once in
+`tools/setup_whisper.ps1` once; the audio never leaves this PC. Pass times of the ISS
+and SONATE-2 need your locator in `station.json` and their orbits downloaded from celestrak.org once in
 3 days, see `tools/isspass.py`. The page asks for a password
 once `py -3.13 web/server.py --set-password` has set one. Transcripts that mention a term of
 your watch list (`watch.json`, see `tools/mentions.py`) are

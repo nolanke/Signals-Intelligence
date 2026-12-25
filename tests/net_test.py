@@ -886,6 +886,21 @@ def iss_passes():
         ok &= bad.refresh(day + P.EVERY + 1) == P.RETRY and bool(bad.error) and len(bad.state(day)["passes"]) == 5
         ok &= bad.state(day + 20 * 86400)["passes"] == []   # too old an orbit
         ok &= not P.tle_ok(a[:-1] + "8", b)
+        # SONATE-2, also against the two libraries; its orbit is not taken for the ISS, nor the other way round.
+        a2 = "1 59112U 24043Q   26358.42278226  .00075032  00000+0  39163-3 0  9999"
+        b2 = "2 59112  97.5588 163.3959 0003779 214.4474 145.6549 15.80665507157695"
+        s = P.Passes(d, lambda: "SONATE-2\r\n%s\r\n%s\r\n" % (a2, b2), P.SONATE)
+        ok &= s.refresh(day) == P.EVERY and P.Passes(d, get, P.SONATE).orbit.epoch == s.orbit.epoch and P.Passes(d, get).orbit.epoch == o.epoch
+        ok &= P.Passes(d, get, P.SONATE).refresh(day + P.EVERY + 1) == P.RETRY
+        far2 = max(math.sqrt(sum((p - q) ** 2 for p, q in zip(s.orbit.at(s.orbit.epoch + h * 3600), r))) for h, r in (
+            (0, (-6432.0811, 1917.9881, 0.0018)), (24, (-2112.0983, -291.22, -6365.3805)), (72, (5286.0537, -696.5727, 4060.0927))))
+        got2 = s.state(day)["passes"]
+        want2 = [(1798167690.5, 1798168173.5, 14.5, "SE", "N"), (1798173072.2, 1798173606.3, 29.2, "S", "N"), (1798217993.8, 1798218537.7, 47.8, "N", "S")]
+        fine = far2 < 0.001 and len(got2) == 3 and all(
+            abs(g["start"] - w[0]) < 2 and abs(g["end"] - w[1]) < 2 and abs(g["max"] - w[2]) < 1 and (g["from"], g["to"]) == w[3:]
+            for g, w in zip(got2, want2))
+        print("SONATE-2: %.1f m from the reference: %s" % (far2 * 1000, "OK" if fine else "WRONG: %s" % got2))
+        ok &= fine
     finally:
         shutil.rmtree(d)
     print("ISS: %.1f m from the reference, %d passes: %s" % (far * 1000, len(got), "OK" if ok else "WRONG: %s" % got))
@@ -1140,6 +1155,129 @@ def expiry():
         ok = (left == lines[1:] and [e["id"] for e in lg.entries] == ["new", "today", "bad"]
               and sorted(os.listdir(folder)) == ["log.jsonl", "new", "note.txt", "today"] and os.path.exists(outside))
     print("Recordings over 10 days old deleted, the rest kept: %s" % ("OK" if ok else "WRONG"))
+    return ok
+
+
+def pictures():
+    """SSTV: pictures the decoder's own transmitter made, sent through the log as the DSP
+    gives them: weak, with Doppler, a fade, lost blocks. And what is not a picture."""
+    import array, subprocess, tempfile, time, zlib, export, sstv as S, zipfile, radiolog as R
+    w, h, ok, rnd = 320, 240, True, random.Random(8)
+    colours = ((255, 255, 255), (255, 255, 0), (0, 255, 255), (0, 255, 0), (255, 0, 255), (255, 0, 0), (0, 0, 255), (0, 0, 0))
+
+    def scene(h):
+        return b"".join(bytes(colours[(x // 40 + y // 60) % 8]) for y in range(h) for x in range(w))
+
+    def unpack(b):                                      # a PNG as sstv.py writes it
+        at, z = 8, b""
+        while at < len(b):
+            n, kind = struct.unpack(">I4s", b[at:at + 8])
+            z += b[at + 8:at + 8 + n] if kind == b"IDAT" else b""
+            assert zlib.crc32(b[at + 4:at + 8 + n]) == struct.unpack(">I", b[at + 8 + n:at + 12 + n])[0]
+            at += 12 + n
+        z = zlib.decompress(z)
+        w, h = struct.unpack(">II", b[16:24])
+        return w, h, b"".join(z[y * (3 * w + 1) + 1:(y + 1) * (3 * w + 1)] for y in range(h))
+
+    def error(a, b):
+        return sum(abs(x - y) for x, y in zip(a[::7], b[::7])) / max(1, len(a[::7]))
+
+    def send(lg, c, x, doppler, fade=(), lost=(), tail=100):
+        """x: sound, 10000 = 3 kHz of deviation. doppler: Hz at the start and the end. 1311 is 1 kHz."""
+        n = len(x) // 320
+        for b in range(n + tail):
+            weak = b >= n or b in fade
+            if b in lost:
+                continue
+            f = 1.311 * (doppler[0] + (doppler[1] - doppler[0]) * b / n)
+            pcm = [rnd.gauss(0, 9000) if weak else f + 0.393 * v + rnd.gauss(0, 600) for v in x[320 * b:320 * b + 320] or [0] * 320]
+            lg.add(c, 0 if weak else 1, 1000 + b, 1000, array.array("h", [int(max(-32768, min(32767, v))) for v in pcm]))
+            lg.tick(1000 + b)
+
+    c = {R.CHANNELS[i][0]: i for i in R.PICTURES}
+    with tempfile.TemporaryDirectory() as d:
+        lg = R.Log(d)
+        raw = os.path.join(d, "x.rgb")
+        for name, mode, rows, skip, doppler, fade, lost in (
+                ("ISS-V", "Robot 36", 240, 0, (5000, -5000), range(500, 620), range(900, 903)),
+                ("SSTV", "Martin 2", 256, 20, (0, 0), (), ())):
+            with open(raw, "wb") as f:
+                f.write(scene(rows))
+            x = array.array("h", subprocess.run([S.PROGRAM, "-tx", mode, str(R.FS), raw, str(skip)], stdout=subprocess.PIPE).stdout)
+            send(lg, c[name], x, doppler, fade, lost)
+            lg.finish()
+            p = lg.pictures()[:1]
+            if not p or p[0]["mode"] != mode or p[0]["header"] == bool(skip) or p[0]["channel"] != name or len(lg.pictures()) != len(lg.entries):
+                ok = False
+                print("SSTV: %s not found: %s, %s" % (mode, lg.entries and lg.entries[-1].get("pictures"), dict(lg.counts)))
+                continue
+            e = lg.entries[-1]
+            with open(R.picture(os.path.join(d, e["file"]), 1), "rb") as f:
+                pw, ph, rgb = unpack(f.read())
+            want, row = scene(rows), 3 * w
+            if skip:                                    # which part of it? where it fits best
+                err = min(error(rgb, want[row * k:]) for k in range(rows - ph + 1))
+            else:                                       # without the fade: rows 80 to 110
+                err = max(error(rgb[:row * 78], want), error(rgb[row * 112:], want[row * 112:]))
+            fine = (pw, p[0]["of"]) == (w, rows) and ph >= (rows if not skip else 150) and err < 30
+            ok &= fine
+            print("SSTV %s on %s, %s: %d of %d lines, mean error %.1f of 255: %s" % (
+                mode, name, "without its start" if skip else "Doppler 5 kHz, a fade of 3 s", ph, rows, err, "OK" if fine else "WRONG"))
+        # A picture with its recording in an export, and gone with it after 10 days.
+        z = export.build(lg, "2000-01-01 00:00:00", "2099-01-01 00:00:00")
+        with zipfile.ZipFile(z) as f:
+            names, page = f.namelist(), f.read("report.html").decode()
+            ok &= sum(n.startswith("pictures/") and n in page for n in names) == 2 and f.read("SHA256SUMS.txt").count(b".png") == 2
+        os.remove(z)
+        ok &= not [1 for e in lg.entries if R.Transcriber._next.__get__(NoText(lg))()]
+        before = sum(n.endswith(".png") for _, _, f in os.walk(d) for n in f)
+        lg.expire(time.time() + 11 * 86400)
+        ok &= before == 2 and not lg.entries and not sum(n.endswith(".png") for _, _, f in os.walk(d) for n in f)
+        # Voice on these channels is kept as voice; tones and noise are no pictures.
+        v = speech()
+        v = [int(9000 * s / max(1, max(map(abs, v)))) for s in v]
+        send(lg, c["ISS-V"], v * 3, (3400, 3000), tail=300)
+        lg.finish()
+        ok &= len(lg.entries) == 1 and "pictures" not in lg.entries[0]
+        send(lg, c["SSTV"], [int(10000 * math.sin(2 * math.pi * 1200 * i / R.FS)) for i in range(R.FS * 15)], (0, 0))
+        send(lg, c["SSTV"], [int(max(-30000, min(30000, rnd.gauss(0, 9000)))) for i in range(R.FS * 40)], (0, 0))
+        lg.finish()
+        ok &= not lg.pictures() and not lg.counts["errors"]
+    print("SSTV pictures, export, deleting, voice and noise: %s" % ("OK" if ok else "WRONG"))
+    return ok
+
+
+class NoText:
+    """As much of a Transcriber as its _next() needs."""
+    def __init__(self, log):
+        import threading
+        self.log, self.lock, self.done = log, threading.Lock(), {}
+
+
+def held(link):
+    """The squelch of the picture channels stays open through a fade; the others' closes."""
+    import radiolog as R
+    r = R.Radio(link)
+    r.open()
+    u = _mon.setdefault("held", fm_channels([(145.8, 8, None), (145.5, 8, None), (144.5, 8, None), (145.8834, 8, None)], 0.4) + fm_channels([], 1.6))
+    got = {}
+    for i in range(0, len(u) - R.CHUNK, R.CHUNK):
+        r.data(u[i:i + R.CHUNK])
+        if i // R.CHUNK % 200 == 199:
+            r._drain(0)
+            for c, sig, n, _, _ in r.fetch_audio():
+                got.setdefault(R.CHANNELS[c][0], []).append((n, sig))
+    r._drain(0)
+    r.ask(3, 0, r.session)
+    for c, sig, n, _, _ in r.fetch_audio():
+        got.setdefault(R.CHANNELS[c][0], []).append((n, sig))
+    n = {k: len(v) for k, v in got.items()}
+    ok = all(n.get(k, 0) > 70 for k in ("ISS-V", "SSTV", "SONATE")) and 20 < n.get("S20", 0) < 45
+    for k in ("ISS-V", "SSTV", "SONATE"):                         # none missing, and marked as noise after the signal
+        v = got.get(k, [])
+        ok &= [b[0] for b in v] == list(range(v[0][0], v[0][0] + len(v))) if v else False
+        ok &= not any(b[1] for b in v[25:])
+    print("Squelch held open for pictures: %s: %s" % (n, "OK" if ok else "WRONG"))
     return ok
 
 
