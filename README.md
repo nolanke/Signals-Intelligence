@@ -108,9 +108,32 @@ The program does not change the PLL, voltages, flash or external memory.
 
 ## Status
 
-- [x] Results correct on PC
-- [ ] Built with cl6x
-- [ ] Run on the board
+Benchmark:
+
+- [x] Results correct on the PC
+- [x] Built with cl6x 8.5.0
+- [x] Run on the board, 2026-12-24: all pass
+- [ ] CPU clock of 625 MHz confirmed (timed from the PC: 600 to 605 MHz)
+
+2 m monitor, seen to work with real signals off the air:
+
+- [x] FM voice recorded, and CW identification left out
+- [x] FT8, and reports to PSK Reporter
+- [x] APRS on 144.800 MHz
+- [x] 3600 baud packet and 1200 baud identification on 144.950 MHz, and reports to the OARC packet map
+- [x] Beacon GB3NGI
+
+Only with synthetic signals so far:
+
+- [ ] SSTV pictures
+- [ ] Packets from the ISS
+- [ ] CW on 144.050 MHz
+- [ ] SSB contacts on 144.300 MHz
+
+Not tried yet:
+
+- [ ] Watch list email received
+- [ ] Monitor started by itself after a restart of the PC
 
 Addresses are from TI SPRS612G (TMS320C6472 data manual).
 
