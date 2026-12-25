@@ -14,7 +14,7 @@
 body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
 header, main { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
 header { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; padding-top: 18px; padding-bottom: 14px; }
-h1 { font-size: 22px; margin: 0; display: flex; align-items: center; gap: 10px; } .logo { width: 38px; height: 38px; flex: none; } #load { display: flex; gap: 5px; align-items: flex-end; justify-content: flex-end; margin: 16px 0; color: var(--ink-2); font-size: 11px; line-height: 1; } #load small { align-self: center; margin-right: 4px; font-size: 12px; }
+h1 { font-size: 22px; margin: 0; display: flex; align-items: center; gap: 10px; } .logo { width: 38px; height: 38px; flex: none; } #load { display: flex; gap: 5px; align-items: flex-end; justify-content: center; margin: 16px 0; color: var(--ink-2); font-size: 11px; line-height: 1; } #load small { align-self: center; margin-right: 4px; font-size: 12px; }
 #load div { width: 17px; text-align: center; } #load span { display: flex; align-items: flex-end; height: 28px; margin-bottom: 3px; border-radius: 3px; background: var(--line); overflow: hidden; } #load i { width: 100%; background: var(--level); border-radius: 3px 3px 0 0; }
 #load div { min-width: 17px; width: auto; } #load .high { color: var(--bad); font-weight: 600; } #load .high i { background: var(--bad); } #load .idle span { background: none; border: 1px dashed var(--axis); } #load:empty { display: none !important; } h2 { font-size: 16px; margin: 0; }
 #state { flex: 1 1 260px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
@@ -256,12 +256,13 @@ function said(log, on) {
     s.innerHTML = kind === "none" ? "" : kind === "wait" ? "Transcribing…" : kind === "fail" ? "Could not be transcribed." : !e.said.words.length ? "No words recognised." :
       e.said.words.map(function (w, i) { return '<span' + (hit.indexOf(i) < 0 ? "" : ' class="hit"') + ' data-a="' + w[0] + '" data-b="' + w[1] + '">' + esc(w[2]) + '</span>'; }).join(" ");
     if (kind === "ok" && e.said.edited) s.insertAdjacentHTML("beforeend", ' <small class="was">(corrected)</small>');
+    if (kind === "ok" && !e.said.edited && e.said.learned) s.insertAdjacentHTML("beforeend", ' <small class="was">(put right as learnt from corrections)</small>');
     if (kind === "ok" && mine) s.insertAdjacentHTML("afterbegin", '<button class="edit">Edit</button>');
     r.cells[1].insertAdjacentHTML("beforeend", names.map(function (n) { return ' <span class="tag">' + esc(n) + '</span>'; }).join("") +
       (kind === "ok" && e.said.calls.length ? '<div class="calls">' + e.said.calls.map(function (c) { return '<button' + (c[3] ? "" : ' class="alike"') + ' data-at="' + c[1] + '" title="Play from here' + (c[2] !== c[0] ? esc(". Transcribed as " + c[2]) : "") + '">' + esc(c[0]) + '</button>'; }).join(" ") + '</div>' : ""));
   });
 }
-/* Correct a text, only on the PC with the dongle. The first text is kept. */
+/* Correct a text, on the PC with the dongle or the home network. The first text is kept. */
 function edit(r) {
   if (r.querySelector(".fix")) return;
   var s = r.querySelector(".said"), f = document.createElement("div"), id = r.dataset.id;
@@ -588,7 +589,7 @@ function poll() {
     else if ($("auto").checked && newest === "" && ids.length) queue = queue.concat(ids.slice().reverse());
     else if (onAir && newest === "" && ids.length) { queue.push(ids[0]); onAir = false; }
     newest = ids[0] || "";
-    mine = r.local; $("export").hidden = !r.export || !sets.length;
+    mine = r.edit; $("export").hidden = !r.export || !sets.length;
     said(log, x[1].transcripts);
     mark();
     playNext();

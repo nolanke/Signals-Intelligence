@@ -4,7 +4,7 @@ Started by web/server.py with the Python of %LOCALAPPDATA%\\C6472-whisper (made 
 tools/setup_whisper.ps1). Reads one WAV path per line; answers each with one line
 of JSON: {"text": ..., "words": [[start, end, word], ...]} or {"error": ...}.
 
-  <that python> tools/transcribe.py <model folder>
+  <that python> tools/transcribe.py <model folder> [words.json, see tools/training.py]
 """
 import json, os, sys
 
@@ -28,18 +28,19 @@ HINT = "Amateur radio in Ireland. This is Echo India 0, Uniform Victor Whiskey, 
 SHORT = 6                                               # s
 
 
-def transcribe(model, path):
+def transcribe(model, path, told=None):
+    """told: names Whisper would not know."""
     x = load(path)
-    r = recognise(model, x, HINT if len(x) < SHORT * 16000 else None)
+    r = recognise(model, x, HINT if len(x) < SHORT * 16000 else None, told)
     if any(w in r["text"] for w in ("India 0", "Victor Whiskey", "Mike 9", "Yankee Zulu")):     # the hint, not the recording
-        r = recognise(model, x, None)
+        r = recognise(model, x, None, told)
     return r
 
 
-def recognise(model, x, hint):
+def recognise(model, x, hint, told=None):
     # Its speech detector (vad_filter) rejects most real FM voice, so it stays off;
     # recordings only hold speech anyway. temperature=0: no slow second tries.
-    parts, _ = model.transcribe(x, language="en", initial_prompt=hint, beam_size=2, word_timestamps=True, vad_filter=False,
+    parts, _ = model.transcribe(x, language="en", initial_prompt=hint, hotwords=told or None, beam_size=2, word_timestamps=True, vad_filter=False,
                                 condition_on_previous_text=False, temperature=0)
     words = []
     for s in parts:
@@ -54,10 +55,14 @@ def main():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
     model = WhisperModel(sys.argv[1], device="cpu", compute_type="int8", cpu_threads=1)
+    told = None
+    if len(sys.argv) > 2 and os.path.exists(sys.argv[2]):
+        with open(sys.argv[2], encoding="utf-8") as f:
+            told = json.load(f)
     print(json.dumps({"ready": True}), flush=True)
     for line in sys.stdin:
         try:
-            r = transcribe(model, line.strip())
+            r = transcribe(model, line.strip(), told)
         except Exception as e:
             r = {"error": "%s: %s" % (type(e).__name__, e)}
         print(json.dumps(r, ensure_ascii=False), flush=True)

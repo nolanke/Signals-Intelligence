@@ -3,7 +3,7 @@ of it, never the password, and the key that signs the cookies. No file: no passw
 
 Set or change it with: py -3.13 web/server.py --set-password (everybody then has to
 log in again). guest.json is the same for the public address, with --guest-password."""
-import hashlib, hmac, json, os, secrets, threading, time
+import hashlib, hmac, ipaddress, json, os, secrets, threading, time
 
 DAYS, ROUNDS = 30, 300000
 TRIES, PAUSE = 5, 60                                        # wrong ones from one address, then s to wait
@@ -16,6 +16,16 @@ h1{font-size:22px;margin:0 0 14px}form{display:grid;gap:10px;width:min(280px,85v
 button{background:#1f6fd0;color:#fff;border:0;cursor:pointer}p{margin:0;min-height:1.4em}</style></head><body><form method="post" action="/login">
 <h1><svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#14509e"/><path d="M8 40v-5M16 40v-9M24 40V22M32 40v-7M40 40v-4" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><circle cx="24" cy="21" r="3.4" fill="#ffd23f"/><path d="M17.6 17.2a7.6 7.6 0 0 1 12.8 0M12.6 13a14 14 0 0 1 22.8 0" fill="none" stroke="#ffd23f" stroke-width="3" stroke-linecap="round"/></svg>Signals Intelligence - 2m&nbsp;band</h1><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required autofocus>
 <button>Log in</button><p role="alert">%s</p></form></body></html>"""
+
+
+def home(address):
+    """Is this an address of the home network? Not this PC itself, nor Tailscale's
+    ("via ...", or 100.64.0.0/10, which Python does not count as private)."""
+    try:
+        a = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return a.is_private and not a.is_loopback
 
 
 def _hash(password, salt):

@@ -914,6 +914,24 @@ def iss_passes():
     return ok
 
 
+def lessons():
+    """Learning from corrections: what was wrong twice in the same way is put right, with
+    times; not what was seen once, put right in two ways, or right elsewhere."""
+    import training as T
+    a, b = "And the Tukov Kila Bravo, this is true.", "Echo India 0 Golf Kilo Bravo, listening through"
+    one = [("the Tukov Kila Bravo here", "the Golf Kilo Bravo here")]
+    two = one + [("morning Tukov Kila Bravo.", "morning Golf Kilo Bravo.")]
+    rules = T.learn(two)
+    ok = not T.learn(one) and rules == {("tukov", "kila"): "Golf Kilo"}
+    ok &= T.learn(two + [("so Tukov Kila now", "so Gold Kilo now")]) == {} and T.learn(two + [("Tukov Kila", "Tukov Kila")]) == {}
+    ok &= T.learn([("I hear it", "I heard it")] * 5) == {}          # too short: it is right too often
+    got, n = T.apply([[0, 1, "This"], [1, 2, "Tukov"], [2, 3, "Kila,"], [3, 4, "hello"]], rules)
+    ok &= n == 1 and got == [[0, 1, "This"], [1.0, 2.0, "Golf"], [2.0, 3.0, "Kilo,"], [3, 4, "hello"]]
+    ok &= T.errors(b, b) == 0 and T.errors("one two three", "one too three four") == 2 and T.names([(a, b)]) == "Echo, India, Golf, Kilo"
+    print("Learning from corrected texts: %s" % ("OK" if ok else "WRONG: %s %s" % (rules, got)))
+    return ok
+
+
 def edits():
     """A corrected text is kept, gives new callsigns, and can be taken back."""
     import collections, json, shutil, tempfile, threading, types
@@ -926,13 +944,19 @@ def edits():
             json.dump(first, f)
         t = R.Transcriber.__new__(R.Transcriber)
         t.lock, t.writing, t.done, t.watch, t.tries = threading.Lock(), threading.Lock(), {}, {}, collections.Counter()
+        t.lessons = R.training.Lessons(d)
+        with open(os.path.join(d, "x.wav"), "w") as f:
+            f.write("sound")
         t.log = types.SimpleNamespace(lock=threading.Lock(), folder=d, entries=[{"id": "x_V17", "file": "x.wav"}, {"id": "y_V17", "file": "y.wav"}])
         ok = t.edit("x_V17", "Echo India 0 Golf Kilo Bravo") is None and [c[0] for c in t.get("x_V17")["calls"]] == ["EI0GKB"] and bool(t.get("x_V17")["edited"])
         t.done.clear()
         ok &= t._next()[0] == "y_V17" and t.get("x_V17")["text"] == "Echo India 0 Golf Kilo Bravo" and bool(t.get("x_V17")["edited"])      # after a restart
+        copy = os.path.join(d, "training", "x_V17.")
+        ok &= os.path.exists(copy + "wav") and R.training.Lessons(d).pairs == {"x_V17": ("Tukov Bravo", "Echo India 0 Golf Kilo Bravo")}
         ok &= t.edit("x_V17", "again") is None and t.edit("x_V17", None) is None and t.get("x_V17")["text"] == "Tukov Bravo" and "edited" not in t.get("x_V17")
         with open(path) as f:
             ok &= json.load(f) == first
+        ok &= not os.path.exists(copy + "wav") and not t.lessons.pairs
         return ok and bool(t.edit("y_V17", "a")) and bool(t.edit("../x", "a"))
     finally:
         shutil.rmtree(d)
@@ -972,6 +996,7 @@ def irts():
     ok &= M.retime(old, "Echo India 0 Golf Bravo, over") == [[0, 0.75, "Echo"], [0.75, 1.5, "India"], [1.5, 2.25, "0"], [2.25, 3, "Golf"], [3, 4, "Bravo,"], [4, 5, "over"]]
     ok &= M.retime(old, "") == [] and M.retime([], "a b") == [[0, 0, "a"], [0, 0, "b"]] and M.retime(old, "And the Tukov Bravo over") == [w[:2] + [w[2].strip(",")] for w in old]
     ok &= edits()
+    ok &= lessons()
     d, out, fail = tempfile.mkdtemp(), [], []
 
     def send(to, password, m):
@@ -1081,6 +1106,8 @@ def password():
         s = ask("/api/status", port=out, cookie=guest)
         check("guest", g[0] == 303 and "Secure" in g[2] and s[0] == 200 and b'"local": false' in s[1] and json.dumps(d)[1:-1].encode() not in s[1])
         check("text elsewhere", [ask("/api/text", "POST", '{"id":"x","text":"y"}', **k)[0] for k in (dict(port=out, cookie=guest), dict(cookie=cookie, via="100.64.0.9"), {})] == [403, 403, 401])
+        check("home network", [G.home(a) for a in ("192.168.0.7", "10.1.2.3", "127.0.0.1", "100.64.0.9", "via 192.168.0.7", "8.8.8.8", "x")] == [True, True] + [False] * 5)
+        check("may correct", [b'"edit": true' in ask("/api/status", **k)[1] for k in (dict(cookie=cookie), dict(cookie=cookie, via="192.168.0.7"), dict(port=out, cookie=guest))] == [True, False, False])
         check("text here", [ask("/api/text", "POST", b, cookie=cookie)[0] for b in ('{"id":"../x","text":"y"}', "[]", "", '{"id":1,"text":"y"}')] == [409, 400, 400, 400])
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
         check("guest at home", ask("/api/status", cookie=guest)[0] == 401 and ask("/login", "POST", "password=for+all+the+world")[0] == 403)

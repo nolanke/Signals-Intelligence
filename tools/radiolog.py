@@ -12,6 +12,7 @@ import subprocess, sys, threading, time, wave
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import beacon, dsplink as L, mentions, packetmap, sstv
 import pskreporter as P
+import training
 from isspass import place
 
 CENTRE, STEP, RATE = 145.05, 0.0125, 2400000      # MHz, MHz, S/s
@@ -1093,6 +1094,7 @@ class Transcriber:
     with Whisper on three threads beside other work."""
     def __init__(self, log, home=None, found=None):
         self.watch, self.writing = mentions.terms(log.folder), threading.Lock()
+        self.lessons = training.Lessons(log.folder)
         self.log, self.found = log, found                   # found(entry, text): called once for each new text
         self.home = home or os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "C6472-whisper")
         self.python = os.path.join(self.home, "venv", "Scripts", "python.exe")
@@ -1119,7 +1121,7 @@ class Transcriber:
             try:
                 with open(wav[:-4] + ".json", encoding="utf-8") as f:
                     t = json.load(f)
-                self._keep(key, {k: t[k] for k in ("text", "words", "edited") if k in t or k != "edited"})
+                self._keep(key, {k: t[k] for k in ("text", "words", "edited", "learned") if k in t or k in ("text", "words")})
             except (OSError, ValueError, KeyError, TypeError):
                 job = job or (key, wav)
         return job
@@ -1131,7 +1133,8 @@ class Transcriber:
 
     def edit(self, key, text):
         """The user's correction, or with None the first text again. The first text stays
-        in the file, under "first". Returns an error, or None. Nothing is emailed."""
+        in the file, under "first". The recording is copied for training. Returns an error,
+        or None. Nothing is emailed."""
         with self.log.lock:
             e = next((e for e in self.log.entries if e["id"] == key), None)
         if not e:
@@ -1150,6 +1153,7 @@ class Transcriber:
                 with open(path + ".new", "w", encoding="utf-8") as f:
                     json.dump(t, f, ensure_ascii=False)
                 os.replace(path + ".new", path)
+                self.lessons.keep(key, path[:-5] + ".wav", first["text"], None if text is None else t["text"])
             except (OSError, ValueError, KeyError, TypeError):
                 return "There is no text to correct yet, or it could not be saved."
         self._keep(key, {k: v for k, v in t.items() if k != "first"})
@@ -1171,7 +1175,7 @@ class Transcriber:
             try:
                 if p is None or p.poll() is not None:
                     p = subprocess.Popen([self.python, os.path.join(L.ROOT, "tools", "transcribe.py"),
-                                          os.path.join(self.home, "small.en")], stdin=subprocess.PIPE,
+                                          os.path.join(self.home, "small.en"), os.path.join(self.lessons.folder, "words.json")], stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8",
                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
                                          | getattr(subprocess, "IDLE_PRIORITY_CLASS", 0))
@@ -1183,9 +1187,10 @@ class Transcriber:
                 t = json.loads(p.stdout.readline() or "{}")
                 if "words" not in t:
                     raise OSError(t.get("error", "the transcriber stopped"))
+                t = self.lessons.improve(t)
                 with open(wav[:-4] + ".json", "w", encoding="utf-8") as f:
                     json.dump(t, f, ensure_ascii=False)
-                self._keep(key, t)
+                self._keep(key, {k: v for k, v in t.items() if k != "first"})
                 if self.found:
                     with self.log.lock:
                         e = next((e for e in self.log.entries if e["id"] == key), None)

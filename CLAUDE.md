@@ -115,7 +115,7 @@ compiler is missing, say so; do not report that build as passing.
   show only what was heard in the 6, 12 or 24 hours chosen under the waterfall (`channels()`; a button shows the rest), by the
   user's choice; all are still recorded. The waterfall shows 6, 12 or 24 hours; its heading, colour key and
   selector are under it, by the user's choice, so that it joins the band chart. A click
-  on a channel card plays its newest recording. DSP load is at the very end of the page, by the user's choice, a bar for each
+  on a channel card plays its newest recording. DSP load is at the very end of the page, in the centre, by the user's choice, a bar for each
   core (`cores()`: name a core's job there),
   and one for this PC's processor. Not its temperature: Windows' "Thermal Zone" counter stays
   at 27.9 C under any load here. Recordings
@@ -126,7 +126,7 @@ compiler is missing, say so; do not report that build as passing.
 ## Who can reach the page
 
 All by the user's choice, 2026-12-24. Everybody but this PC can look and listen, not
-start or stop.
+start or stop; the home network can also correct texts.
 
 | From | Address | Password | Needs |
 |---|---|---|---|
@@ -293,9 +293,13 @@ No `login.json`: no password.
   real FM voice. Recordings under 6 s get a hint (`HINT`) with made-up callsigns: tried on
   real ones 2026-12-24, short calls came out right, but longer ones lost sentences, and
   noise stayed empty. Callsigns are often wrong. Without the install there is no text.
-- Texts can be corrected on this PC only (Edit; `POST /api/text`), by the user's choice
-  2026-12-24. The first text stays in the `.json` under `first`: use such pairs, what
-  Whisper wrote and what was said, to improve recognition. Nothing is emailed.
+- Texts can be corrected on this PC and, with the own password, from the home network (Edit; `POST /api/text`,
+  `may_edit()`), not over Tailscale or by guests: the user's choice, 2026-12-25. The first text stays in the `.json`
+  under `first`. Nothing is emailed.
+- Training (`tools/training.py`), by the user's choice (2026-12-25): each corrected recording is copied with both texts to
+  `training` in the recordings folder. These copies are not deleted after 10 days, only by the user; keep them out of the project. A
+  phrase put right in the same way in two recordings is put right in new texts (`learn()`). From 30 corrections, run it in
+  the Whisper Python: it measures, on corrected recordings, whether telling Whisper the missed names helps, and only then does so.
 - Watch list: `tools/mentions.py` finds its terms (`watch.json` in the recordings folder,
   read at the start; IRTS if there is none) in new transcripts, callsigns also spelled out.
   The page marks them. The text, with the recording as MP3 (`tools/mp3.py`, in the Whisper

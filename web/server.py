@@ -168,6 +168,10 @@ class Handler(BaseHTTPRequestHandler):
         a, via = self.client_address[0], self.headers.get("X-Forwarded-For")
         return a if a != "127.0.0.1" or via is None else "via " + via.split(",")[-1].strip()
 
+    def may_edit(self):
+        """Texts: this PC, and the home network if there is a password."""
+        return not self.public and (self.peer() == "127.0.0.1" or bool(self.door.d) and gate.home(self.peer()))
+
     def send(self, code, body, ctype="application/json"):
         tag = zipped = None
         if not isinstance(body, bytes):
@@ -272,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(ROOT, "web", "index.html"), "rb") as f:
                 self.send(200, f.read(), "text/html; charset=utf-8")
         elif u.path == "/api/status":
-            s = dict(status(), local=not self.public and self.peer() == "127.0.0.1", export=not self.public, pc=pc.look())
+            s = dict(status(), local=not self.public and self.peer() == "127.0.0.1", edit=self.may_edit(), export=not self.public, pc=pc.look())
             if self.public:                                 # nothing about this PC
                 s.update(folder=None, pc=False, error=s["error"] and "The receiver has a problem.")
             self.send(200, s)
@@ -348,10 +352,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.log_in()
         if not self.door.allowed(self.headers.get("Cookie")):
             return self.send(401, {"error": "log in first"})
-        if self.public or self.peer() != "127.0.0.1":
-            return self.send(403, {"error": "Only the PC with the dongle can start, stop or correct."})
+        here = not self.public and self.peer() == "127.0.0.1"
+        if not (here or u.path == "/api/text" and self.may_edit()):
+            return self.send(403, {"error": "Only the PC with the dongle can start or stop, and only the home network can correct."})
         origin = self.headers.get("Origin")
-        if origin and origin not in ("http://%s:%d" % (HOST, PORT), "http://localhost:%d" % PORT):
+        if origin and origin not in (("http://%s:%d" % (HOST, PORT), "http://localhost:%d" % PORT) if here else ("http://" + (self.headers.get("Host") or ""),)):
             return self.send(403, {"error": "cross-site request refused"})
         if u.path == "/api/start":
             try:
