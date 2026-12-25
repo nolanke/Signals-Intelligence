@@ -14,7 +14,7 @@
 body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
 header, main { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
 header { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; padding-top: 18px; padding-bottom: 14px; }
-h1 { font-size: 22px; margin: 0; display: flex; align-items: center; gap: 10px; } .logo { width: 38px; height: 38px; flex: none; } #load { display: flex; gap: 5px; align-items: flex-end; margin-left: auto; color: var(--ink-2); font-size: 11px; line-height: 1; } #load small { align-self: center; margin-right: 4px; font-size: 12px; }
+h1 { font-size: 22px; margin: 0; display: flex; align-items: center; gap: 10px; } .logo { width: 38px; height: 38px; flex: none; } #load { display: flex; gap: 5px; align-items: flex-end; justify-content: flex-end; margin: 16px 0; color: var(--ink-2); font-size: 11px; line-height: 1; } #load small { align-self: center; margin-right: 4px; font-size: 12px; }
 #load div { width: 17px; text-align: center; } #load span { display: flex; align-items: flex-end; height: 28px; margin-bottom: 3px; border-radius: 3px; background: var(--line); overflow: hidden; } #load i { width: 100%; background: var(--level); border-radius: 3px 3px 0 0; }
 #load div { min-width: 17px; width: auto; } #load .high { color: var(--bad); font-weight: 600; } #load .high i { background: var(--bad); } #load .idle span { background: none; border: 1px dashed var(--axis); } #load:empty { display: none !important; } h2 { font-size: 16px; margin: 0; }
 #state { flex: 1 1 260px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
@@ -102,7 +102,6 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
   <div id="state" role="status">Connecting…</div>
   <label>Gain <input id="gain" type="number" min="0" max="50" value="36"> dB</label>
   <button id="go" class="main" disabled>Start</button>
-  <div id="load" role="img"></div>
 </header>
 <main>
   <div class="kpis" id="kpis"></div>
@@ -168,6 +167,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
       <th class="num">Times</th><th class="num">Total on air</th><th class="num">Strongest</th></tr></thead><tbody id="act"></tbody></table></div>
     <p class="note" id="actnote"></p></div>
   </section>
+  <div id="load" role="img"></div>
 </main>
 <dialog id="xd"><form method="dialog"><h2>Export for evidence or a report</h2>
   <p class="note">A ZIP file with a report to read or print, the recordings, tables for a spreadsheet, and a check sum of every file. Recordings are deleted here after 10 days; the export is yours to keep.</p>

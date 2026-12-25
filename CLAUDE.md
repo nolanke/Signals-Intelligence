@@ -115,7 +115,7 @@ compiler is missing, say so; do not report that build as passing.
   show only what was heard in the 6, 12 or 24 hours chosen under the waterfall (`channels()`; a button shows the rest), by the
   user's choice; all are still recorded. The waterfall shows 6, 12 or 24 hours; its heading, colour key and
   selector are under it, by the user's choice, so that it joins the band chart. A click
-  on a channel card plays its newest recording. DSP load is at the right of the header, a bar for each
+  on a channel card plays its newest recording. DSP load is at the very end of the page, by the user's choice, a bar for each
   core (`cores()`: name a core's job there),
   and one for this PC's processor. Not its temperature: Windows' "Thermal Zone" counter stays
   at 27.9 C under any load here. Recordings
