@@ -25,7 +25,7 @@ USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN, MODE_BEACON, US
 CHANNELS = [("SSB", 144.300, "SSB calling, upper sideband"), ("SSTV", 144.5, "SSTV pictures, calling frequency of IARU Region 1"),
             ("S-EMG", 144.525, "Local emergency simplex")]
 CHANNELS += [("S%d" % (8 + i), round(145.2 + i * 0.025, 3),
-              "Calling channel" if i == 12 else "Simplex, net of the North Dublin Radio Club" if i == 15 else "Simplex") for i in range(16)]
+              "Calling channel" if i == 12 else "Simplex") for i in range(16)]
 CHANNELS.insert(4, ("V17", 145.2125, "EI2MOG Dundalk Amateur Radio Society"))        # between S8 and S9: busy here
 CHANNELS.insert(8, ("V23", 145.2875, "EI2AIR Dunshaughlin, EchoLink"))
 # Repeater outputs: all on each frequency in the list of irts.ie, 28/11/2026. The link of EI2TKR and EI2SBR: from the user.
