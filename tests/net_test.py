@@ -926,6 +926,8 @@ def lessons():
     ok &= T.learn(two + [("so Tukov Kila now", "so Gold Kilo now")]) == {} and T.learn(two + [("Tukov Kila", "Tukov Kila")]) == {}
     ok &= T.learn([("I hear it", "I heard it")] * 5) == {}          # too short: it is right too often
     got, n = T.apply([[0, 1, "This"], [1, 2, "Tukov"], [2, 3, "Kila,"], [3, 4, "hello"]], rules)
+    v17 = T.learn([("T -I -2 -M -O -G.", "E-I-2-M-O-G."), ("TI2MOG", "EI2MOG"), ("T-I-2-M-O-G", "E-I-2-M-O-G"), ("TI2MOG", "I2MOG")])      # one slip of the user
+    ok &= v17 == {("ti2mog",): "E-I-2-M-O-G"} and T.apply([[0, 1, "T"], [1, 2, "-I"], [2, 3, "-2"], [3, 4, "-M"], [4, 5, "-O"], [5, 6, "-G."], [6, 7, "Hi"]], v17) == ([[0, 6, "E-I-2-M-O-G."], [6, 7, "Hi"]], 1)
     ok &= n == 1 and got == [[0, 1, "This"], [1.0, 2.0, "Golf"], [2.0, 3.0, "Kilo,"], [3, 4, "hello"]]
     ok &= T.errors(b, b) == 0 and T.errors("one two three", "one too three four") == 2 and T.names([(a, b)]) == "Echo, India, Golf, Kilo"
     print("Learning from corrected texts: %s" % ("OK" if ok else "WRONG: %s %s" % (rules, got)))
@@ -987,6 +989,7 @@ def irts():
         ("Echo Indian 0, Japan, America, over", [("EI0JA", False)]), ("Echo India 0, Japan and America, over", [("EI0JA", False)]), ("November 0, X -ray, Charlie X -ray. Go", [("N0XCX", True)]), ("X -ray, November 0, Alpha Bravo", [("N0AB", True)]),
         ("Golf might zero, uniform uniform bravo", [("GM0UUB", False)]), ("Echo India 0 Judith Oscar Echo and", [("EI0JOE", False)]),
         ("EI0AB Judy is here", [("EI0AB", True)]), ("Echo India 0, Alpha Bravo Judy", [("EI0AB", True)]), ("Echo India 0 Judy Akhil", []),
+        ("Kilo Oscar for Alpha Indigo Yankee, listening.", [("KO4AIY", False)]), ("QO, Oscar 4, Alpha, indigo, mic", []), ("Oscar for the Mike", []),
         ("Japan and America in 5 days", []), ("I might zero in", []), ("Echo India 0 Juliet Gause Bravo. EI0JGB", [("EI0JGB", True)])))
     s = say("India 0, Golf Kilo Bravo, listening through.")
     ok &= [c[0::3] for c in M.callsigns(s, (), True)] == [["EI0GKB", False]] and [c[0] for c in M.callsigns(s)] == ["I0GKB"]
@@ -1071,6 +1074,19 @@ def password():
                                 "place": "", "seconds": 1, "db": -30, "file": "t%d.wav" % i, "wave": []}) + "\n")
     with open(os.path.join(d, "login.json")) as f:
         check("hash only", "Test" not in f.read())
+    # The page asks ten things at once: all must find room to wait, even while the server is
+    # busy (here: nobody answers). Windows refuses the rest, and Tailscale tells the page 502.
+    q = subprocess.run([sys.executable, "-c", """if 1:
+        import socket, sys
+        sys.path.insert(0, sys.argv[1])
+        import server
+        for kind, h in (server.Server, server.Handler), (server.GuestServer, server.Guest):
+            s = kind(("127.0.0.1", 0), h)
+            all = [socket.create_connection(s.server_address, 0.4) for _ in range(40)]
+            [c.close() for c in all]
+            s.server_close()
+        """, os.path.join(ROOT, "web")], env=dict(os.environ, RADIO_LOG=d), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    check("many at once", q.returncode == 0)
     p = subprocess.Popen([sys.executable, os.path.join(ROOT, "web", "server.py"), "--no-start"],
                          env=dict(os.environ, RADIO_LOG=d, WEB_PORT=str(port)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

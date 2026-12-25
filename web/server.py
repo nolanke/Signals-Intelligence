@@ -153,6 +153,7 @@ def status():
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False                             # Windows would let two copies run
     daemon_threads = True
+    request_queue_size = 64                                 # the page asks ten things at once; 5, the default, made Tailscale answer 502
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -148,6 +148,8 @@ start or stop; the home network can also correct texts.
   ask whether a guest may see it.
 - The page asks every second: unchanged answers are 304 (ETag), others gzip. About 2 kB/s
   for each viewer instead of 340.
+- It asks ten things at once, so `Server` lets 64 connections wait. With Python's default of 5, Windows refused some, Tailscale
+  answered 502, and the page went on and off for guests (2026-12-25). It now says "Cannot reach" only after three misses in a row.
 
 ## Web API (web/server.py)
 
@@ -298,7 +300,7 @@ No `login.json`: no password.
   under `first`. Nothing is emailed.
 - Training (`tools/training.py`), by the user's choice (2026-12-25): each corrected recording is copied with both texts to
   `training` in the recordings folder. These copies are not deleted after 10 days, only by the user; keep them out of the project. A
-  phrase put right in the same way in two recordings is put right in new texts (`learn()`). From 30 corrections, run it in
+  phrase put right in the same way in two recordings is put right in new texts (`learn()`; first seen live 2026-12-25 13:43). From 30 corrections, run it in
   the Whisper Python: it measures, on corrected recordings, whether telling Whisper the missed names helps, and only then does so.
 - Watch list: `tools/mentions.py` finds its terms (`watch.json` in the recordings folder,
   read at the start; IRTS if there is none) in new transcripts, callsigns also spelled out.

@@ -79,7 +79,7 @@ def repeater(call, own):
 
 # What Whisper makes of code words, and Japan and America, which some say for them.
 # Taken only after the digit of a callsign being spelled; NAMES only right after it.
-ALIKE = dict(lemo="L", leema="L", gause="G", gauss="G", goff="G", dolph="G", brovo="B", gravo="B", juliette="J", japan="J", america="A", tray="X", oskar="O", quebeck="Q")
+ALIKE = dict(lemo="L", leema="L", gause="G", gauss="G", goff="G", dolph="G", brovo="B", gravo="B", juliette="J", japan="J", america="A", tray="X", oskar="O", quebeck="Q", indigo="I")
 NAMES = dict(judith="J", judy="J", julia="J", julie="J")
 MIKES = ("might", "mike's", "mikes", "mic")                 # only between a letter and a digit: Golf might zero
 
@@ -111,7 +111,9 @@ def callsigns(words, own=(), irish=False):
                 break
             i = m.end()
             a, b = at[m.start()], at[i - 1]
-            found(m.group(), a, b, not loose & set(range(a, b + 1)))
+            sure = not loose & set(range(a, b + 1))
+            if sure or not m.start() or at[m.start() - 1] != a:         # "QO, Oscar 4 ...": not OO4
+                found(m.group(), a, b, sure)
         return "", [], set()
     for n, (_, _, word) in enumerate(words):
         w = re.sub(r"(?:'s|/\w+)$", "", word.strip(" .,;:!?()\"-"))
@@ -129,6 +131,9 @@ def callsigns(words, own=(), irish=False):
             continue
         if low == "and" and run.endswith("J") and digit and after == "america":
             continue                                        # Japan and America
+        if not c and low == "for" and re.fullmatch("[A-Z]{1,2}", run) and after in LETTER and not after.isdigit():
+            c = "4"                                         # Kilo Oscar for Alpha
+            loose.add(n)
         if not c and low == "in" and run.endswith("E") and after and re.match("[0-9]", after):
             c = "I"                                         # Whisper's "Echo in 4"
         if not c and (digit and (ALIKE.get(low) or run[-1].isdigit() and NAMES.get(low)) or

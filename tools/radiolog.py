@@ -1121,6 +1121,8 @@ class Transcriber:
             try:
                 with open(wav[:-4] + ".json", encoding="utf-8") as f:
                     t = json.load(f)
+                if "edited" in t and key not in self.lessons.pairs:         # corrected before copies were kept
+                    self.lessons.keep(key, wav, t["first"]["text"], t["text"])
                 self._keep(key, {k: t[k] for k in ("text", "words", "edited", "learned") if k in t or k in ("text", "words")})
             except (OSError, ValueError, KeyError, TypeError):
                 job = job or (key, wav)

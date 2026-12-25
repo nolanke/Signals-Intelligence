@@ -177,7 +177,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
 <script>
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
-var want = "", day = "", newest = null, timer = null, state = "off", queue = [], current = null, player = $("player"), gainSet = false, turn = 0, first = false, onAir = false, mine = false, only = false, mentioned = 0;
+var want = "", day = "", newest = null, timer = null, state = "off", queue = [], current = null, player = $("player"), gainSet = false, turn = 0, first = false, onAir = false, missed = 0, mine = false, only = false, mentioned = 0;
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
 function fmt(n, d) { return Number(n || 0).toLocaleString("en-IE", {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}); }
 var kept = {};                                             /* what has not changed is not sent again */
@@ -553,6 +553,7 @@ function poll() {
   Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon")]).then(function (x) {
     if (t !== turn) return;
     var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
+    missed = 0;
     state = r.state;
     if (!gainSet) { $("gain").value = r.gain; gainSet = true; }
     $("state").className = r.error ? "bad" : state === "on" ? "on" : "";
@@ -594,6 +595,7 @@ function poll() {
     mark();
     playNext();
   }).catch(function () {
+    if (++missed < 3) return;                               /* one lost answer is no news */
     $("state").className = "bad"; $("state").textContent = "Cannot reach the server. Is web/server.py running?";
   }).then(function () { if (t === turn) timer = setTimeout(poll, 1000); });
 }

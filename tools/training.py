@@ -23,13 +23,32 @@ def low(w):
     return re.sub(r"\W", "", w).lower()
 
 
+def units(words):
+    """[(key, from, to)]: the words in small letters, with a callsign given letter by letter
+    as one, however it is written: "T -I -2 -M -O -G", "T-I-2-M-O-G" and "TI2MOG" are ti2mog."""
+    out = []                                                # [key, from, to, letter by letter]
+    for i, w in enumerate(words):
+        one = bool(re.fullmatch(r"\W*\w(\W+\w)*\W*", w)) and "_" not in w
+        if out and out[-1][3] and one and words[i - 1][-1:] not in ",;:?!":
+            out[-1][0] += low(w)
+            out[-1][2] = i + 1
+        else:
+            out.append([low(w), i, i + 1, one])
+    return [tuple(u[:3]) for u in out if u[0]]
+
+
+def keys(text):
+    return [u[0] for u in units(text.split())]
+
+
 def changes(first, text):
-    """What was corrected: [(wrong words, right words)], the wrong ones in small letters."""
-    a, b = first.split(), text.split()
-    out = []
-    for kind, i, j, k, n in difflib.SequenceMatcher(None, [low(w) for w in a], [low(w) for w in b], False).get_opcodes():
+    """What was corrected: [(wrong units, right words)]."""
+    b = text.split()
+    ub, out = units(b), []
+    ka, kb = keys(first), [u[0] for u in ub]
+    for kind, i, j, k, n in difflib.SequenceMatcher(None, ka, kb, False).get_opcodes():
         if kind == "replace":
-            out.append((tuple(low(w) for w in a[i:j]), " ".join(b[k:n]).strip(" .,;:?!")))
+            out.append((tuple(ka[i:j]), " ".join(b[ub[k][1]:ub[n - 1][2]]).strip(" .,;:?!")))
     return out
 
 
@@ -40,39 +59,45 @@ def find(words, phrase):
 
 
 def learn(pairs):
-    """{wrong words: right words} from [(first, text)]: seen in two recordings, always put
-    right the same way, never left alone by the user, and long enough to be no accident."""
+    """{wrong units: right words} from [(first, text)]: put right in the same way in two
+    recordings and in at least 3 of 4, never left alone by the user, and long enough to be no accident."""
     seen = collections.defaultdict(collections.Counter)
     for first, text in pairs:
         for wrong, right in set(changes(first, text)):
             seen[wrong][right] += 1
-    kept = [[low(w) for w in text.split()] for _, text in pairs]
+    kept = [keys(text) for _, text in pairs]
     rules = {}
     for wrong, right in seen.items():
-        if len({low(r) for r in right}) != 1 or sum(right.values()) < TWICE or len(wrong) > 8:
+        same = collections.Counter()
+        for r, n in right.items():
+            same["".join(keys(r))] += n
+        best, n = same.most_common(1)[0]
+        if n < TWICE or n < 0.75 * sum(right.values()) or len(wrong) > 8:
             continue
         if len("".join(wrong)) < (6 if len(wrong) > 1 else 5) or any(find(k, wrong) for k in kept):
             continue
-        rules[wrong] = right.most_common(1)[0][0]
+        rules[wrong] = next(r for r, _ in right.most_common() if "".join(keys(r)) == best)
     return rules
 
 
 def apply(words, rules):
     """The words [[from, to, word], ...] with the rules applied, and how often that was."""
-    small, out, i, n = [low(w[2]) for w in words], [], 0, 0
+    all_, out, i, n, at = units([w[2] for w in words]), [], 0, 0, 0       # at: words done
     longest = sorted(rules, key=len, reverse=True)
-    while i < len(words):
-        rule = next((r for r in longest if tuple(small[i:i + len(r)]) == r), None)
+    while i < len(all_):
+        rule = next((r for r in longest if tuple(u[0] for u in all_[i:i + len(r)]) == r), None)
         if not rule:
-            out.append(words[i])
             i += 1
             continue
-        new, t0, t1 = rules[rule].split(), words[i][0], words[i + len(rule) - 1][1]
-        end = re.search(r"[.,;:?!]*$", words[i + len(rule) - 1][2]).group()
+        a, b = all_[i][1], all_[i + len(rule) - 1][2]
+        out += words[at:a]
+        at = b
+        new, t0, t1 = rules[rule].split(), words[a][0], words[b - 1][1]
+        end = re.search(r"[.,;:?!]*$", words[b - 1][2]).group()
         for k, w in enumerate(new):
             out.append([round(t0 + (t1 - t0) * k / len(new), 2), round(t0 + (t1 - t0) * (k + 1) / len(new), 2), w + (end if k == len(new) - 1 else "")])
         i, n = i + len(rule), n + 1
-    return out, n
+    return out + words[at:], n
 
 
 class Lessons:
@@ -122,8 +147,8 @@ class Lessons:
 
 
 def errors(got, want):
-    """Words wrong, missing or too many (edit distance)."""
-    a, b = [low(w) for w in got.split() if low(w)], [low(w) for w in want.split() if low(w)]
+    """Words wrong, missing or too many (edit distance). A callsign in letters is one word."""
+    a, b = keys(got), keys(want)
     row = list(range(len(b) + 1))
     for i, x in enumerate(a, 1):
         old, row[0] = row[0], i
@@ -137,7 +162,7 @@ def names(pairs):
     n = collections.Counter()
     for first, text in pairs:
         had = {low(w) for w in first.split()}
-        n.update(list(dict.fromkeys(w.strip(" .,;:?!") for w in text.split() if w[:1].isupper() and len(low(w)) > 2 and low(w) not in had)))
+        n.update(list(dict.fromkeys(w.strip(" .,;:?!") for w in text.split() if w[:1].isupper() and len(low(w)) > 2 and not re.search("[0-9]", w) and low(w) not in had)))
     return ", ".join(w for w, _ in n.most_common(40))
 
 
@@ -145,18 +170,18 @@ def main():
     import transcribe as T
     base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "")
     lessons = Lessons(os.environ.get("RADIO_LOG") or os.path.join(base, "C6472-radio"))
-    keys = sorted(lessons.pairs)
-    print("%d corrected recordings, %d phrases learnt: %s" % (len(keys), len(lessons.rules),
+    ids = sorted(lessons.pairs)
+    print("%d corrected recordings, %d phrases learnt: %s" % (len(ids), len(lessons.rules),
           "; ".join("%s -> %s" % (" ".join(a), b) for a, b in lessons.rules.items()) or "none"), flush=True)
-    if len(keys) < LEAST:
+    if len(ids) < LEAST:
         return print("%d are needed to measure whether telling Whisper names helps." % LEAST)
     model = T.WhisperModel(os.path.join(base, "C6472-whisper", "small.en"), device="cpu", compute_type="int8", cpu_threads=1)
     total, before, after = 0, 0, 0
     for half in (0, 1):
-        told = names([lessons.pairs[k] for k in keys[1 - half::2]])
-        for k in keys[half::2]:
+        told = names([lessons.pairs[k] for k in ids[1 - half::2]])
+        for k in ids[half::2]:
             wav, text = os.path.join(lessons.folder, k + ".wav"), lessons.pairs[k][1]
-            total += len(text.split())
+            total += len(keys(text))
             before += errors(T.transcribe(model, wav)["text"], text)
             after += errors(T.transcribe(model, wav, told)["text"], text)
     better = after < 0.97 * before
