@@ -69,15 +69,16 @@ int mon_channels(const int8_t *list, int n)
     if (n < 1 || n > MON_CH) return 0;
     for (c = 0; c < n; c++) {
         if (list[2 * c] < -MON_M / 2 || list[2 * c] >= MON_M / 2) return 0;
-        if (list[2 * c + 1] < MON_FM || list[2 * c + 1] > MON_BEACON) return 0;
+        if (list[2 * c + 1] < MON_FM || list[2 * c + 1] > MON_USB_UP) return 0;
         if (list[2 * c + 1] == MON_BEACON && slow++) return 0;
         if (list[2 * c + 1] == MON_BETWEEN && (two++ || list[2 * c] >= MON_M / 2 - 1)) return 0;
-        if (list[2 * c + 1] == MON_USB && usb++) return 0;
+        if ((list[2 * c + 1] == MON_USB || list[2 * c + 1] == MON_USB_UP) && usb++) return 0;
         if (list[2 * c + 1] == MON_PACKET && ++pk > PK_CH) return 0;
     }
     for (c = 0; c < n; c++) {
         g_mon_level[c].bin = list[2 * c];
         g_mon_level[c].mode = list[2 * c + 1];
+        if (list[2 * c + 1] == MON_USB || list[2 * c + 1] == MON_USB_UP) rx_up(list[2 * c + 1] == MON_USB_UP);
         g_mon_level[c].power = 0;
         g_mon_level[c].ratio = 0;
         g_mon_level[c].open = 0;
@@ -114,7 +115,8 @@ static void block_level(const int16_t *RESTRICT x, mon_level_t *l)
 /* A signal beside a channel reaches it too, but is stronger where it belongs; a
    very strong one leaks two steps. If the dongle's stream slips by a byte, a
    mirror image appears as far on the other side of the centre, and may be the stronger
-   one. If both places are on the list, neither opens. Needs band_block(). */
+   one. If both places are on the list, neither opens; but the net on 144.330 must not
+   shut RV62. Needs band_block(). */
 static int is_leak(int c)
 {
     int b = g_mon_level[c].bin, d;
@@ -122,7 +124,7 @@ static int is_leak(int c)
     if (g_mon_level[c].mode == MON_BETWEEN && g_mon_band[at(b + 1)].power > g_mon_band[at(b)].power) b++;
     p = g_mon_band[at(b)].power;
     if (b > -MON_HOP && b < MON_HOP && m_image[b < 0 ? -b : b]) {
-        for (d = 0; d < g_mon_nch; d++) if (g_mon_level[d].bin == -b) return 1;
+        for (d = 0; d < g_mon_nch; d++) if (g_mon_level[d].bin == -b && g_mon_level[d].mode != MON_USB_UP) return 1;
     }
     for (d = -2; d <= 2; d++) {
         uint32_t q = g_mon_band[at(b + d)].power;
@@ -140,7 +142,7 @@ void mon_ssb(uint32_t now)
     mon_audio_t *o = &g_mon_ring[g_mon_count % MON_RING];
     uint32_t h = g_mon_hash;
     int c, k;
-    for (c = 0; c < g_mon_nch && g_mon_level[c].mode != MON_USB; c++) { }
+    for (c = 0; c < g_mon_nch && g_mon_level[c].mode != MON_USB && g_mon_level[c].mode != MON_USB_UP; c++) { }
     if (c == g_mon_nch || now < SB_AFTER) return;
     if (!sb_take(now - SB_AFTER, w)) { g_mon_late++; return; }
     for (k = 0; k < MON_AUDIO; k++) {
@@ -245,7 +247,7 @@ static void block(void)
         if (sig[c] && !m_hang[c]) fresh++;
     }
     for (c = 0; c < g_mon_nch; c++) {
-        if (g_mon_level[c].mode == MON_USB) { rx_send(4, m_iq[c], m_block); continue; }
+        if (g_mon_level[c].mode == MON_USB || g_mon_level[c].mode == MON_USB_UP) { rx_send(4, m_iq[c], m_block); continue; }
         if (g_mon_level[c].mode == MON_PACKET) { pk_send(m_iq[c], pk++); continue; }
         if (g_mon_level[c].mode == MON_FT8) { rx_send(2, m_iq[c], m_block); continue; }
         if (g_mon_level[c].mode == MON_CW) { rx_send(3, m_iq[c], m_block); continue; }

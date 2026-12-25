@@ -19,7 +19,8 @@ Set `C6X_CGT` to the compiler folder if it is not found automatically.
     py -3.13 web/server.py   then open http://127.0.0.1:8472
 
 Records FM voice on the 25 kHz channels of the 2 m band and upper sideband on
-144.300 MHz (tuned by itself for stations up to 1 kHz off frequency, about 6 s late), all at once, leaves out CW identification, and shows each recording
+144.300 MHz (tuned by itself for stations up to 1 kHz off frequency, about 6 s late; from 19:55 to 21:10 the South Dublin Radio Club net on
+144.330 instead, see `NET_HOURS` in `tools/radiolog.py`), all at once, leaves out CW identification, and shows each recording
 with its waveform. Decodes FT8 on 144.174, CW on 144.050, 3600 baud packet and 1200 baud identification on 144.950, and 1200 baud APRS on
 144.800 MHz and from the ISS on 145.825 MHz. SSTV pictures on 144.500 and from the ISS (145.800), SONATE-2 (145.880) and
 the Chinese Space Station (145.985) are saved as PNG files, once `py -3.13 build.py sstv` has built the decoder
@@ -128,7 +129,7 @@ Only with synthetic signals so far:
 - [ ] SSTV pictures
 - [ ] Packets from the ISS
 - [ ] CW on 144.050 MHz
-- [ ] SSB contacts on 144.300 MHz
+- [ ] SSB contacts on 144.300 MHz and the net on 144.330 MHz
 
 Not tried yet:
 

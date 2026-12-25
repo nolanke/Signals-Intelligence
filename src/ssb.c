@@ -1,5 +1,5 @@
 /* Upper sideband voice on core 4, tuned by itself. In: the 144.300 MHz step of the
-   filter bank at 25 kS/s. Stations are up to 1 kHz off. All is kept for SB_LOOK blocks
+   filter bank at 25 kS/s, or that of 144.325 for the net on 144.330. Stations are up to 1 kHz off. All is kept for SB_LOOK blocks
    (6 s), so the tuning is known before the audio is made.
    How: a voice has harmonics at multiples of its pitch, above a carrier that is not
    sent. The spacing gives the pitch whatever the tuning; the tuning is where all the
@@ -374,6 +374,12 @@ static void block(const uint32_t *b)
     for (i = 0; i < RX_BLK; i++) {
         x[2 * i] = (int16_t)(b[3 + i] & 0xFFFFu);
         x[2 * i + 1] = (int16_t)(b[3 + i] >> 16);
+    }
+    if (b[2] == 1u) for (i = 0; i < RX_BLK; i++) {      /* 5 kHz down: a fifth of a turn each, 128 turns a block */
+        static const int16_t co[5] = { 32767, 10126, -26510, -26510, 10126 }, si[5] = { 0, -31164, -19261, 19261, 31164 };
+        int32_t re = x[2 * i], im = x[2 * i + 1], c = co[i % 5], s = si[i % 5];
+        x[2 * i] = ((re * c >> 1) - (im * s >> 1) + 8192) >> 14;
+        x[2 * i + 1] = ((re * s >> 1) + (im * c >> 1) + 8192) >> 14;
     }
     for (i = 0; i < N12; i++) {                         /* 4 times as large: weak signals are a few steps */
         const int32_t *RESTRICT p = s_x + 4 * i;

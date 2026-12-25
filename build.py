@@ -647,6 +647,7 @@ def net_test():
             T.protocols(h)
         ok &= T.service(h)
         ok &= T.monitor(h)
+        ok &= T.net(h)
         ok &= T.packets(h)
         ok &= T.slipped(h)
         ok &= T.held(h)
@@ -679,6 +680,7 @@ def net_board():
     import net_test as T
     ok = T.service(T.L.UdpLink())
     ok &= T.monitor(T.L.UdpLink())
+    ok &= T.net(T.L.UdpLink())
     ok &= T.packets(T.L.UdpLink())
     ok &= T.slipped(T.L.UdpLink())
     ok &= T.held(T.L.UdpLink())

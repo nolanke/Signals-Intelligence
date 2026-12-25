@@ -13,6 +13,7 @@
 #define RX_NONE 0xFFFFFFFFu             /* position in the slot not known */
 #define FT_TEXT 9                       /* words: 36 characters */
 
+/* pos: core 2, place in the 15 s; core 4, 1 if the channel is 5 kHz above the step */
 typedef struct { uint32_t seq, block, pos, iq[RX_BLK], sum; } rx_block_t;
 typedef struct {
     uint32_t seq;                       /* 1 for the first message */
@@ -107,6 +108,7 @@ void rx_link_init(void);
 void sb_clear(void);                    /* forget audio of an earlier run */
 int sb_take(uint32_t block, uint32_t *w);               /* w: sb_out_t without the sum; 0: not there */
 void rx_phase(uint32_t pos);            /* where in the 15 s block 0 began, or RX_NONE */
+void rx_up(int up);                     /* core 4's channel is 5 kHz above its step */
 void rx_send(int core, const int16_t *iq, uint32_t block);
 uint32_t rx_inject(int core, uint32_t half, const uint8_t *iq);     /* 320 samples of a test signal; next wanted */
 /* Core 2. poll: 0: nothing to do, 2: reported a message */

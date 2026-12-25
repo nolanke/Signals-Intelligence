@@ -1,7 +1,7 @@
 # CLAUDE.md - 2 m radio monitor on the TMS320C6472 EVM
 
 Main application: records FM voice on the 25 kHz channels of the 2 m band and
-upper sideband (USB) voice on 144.300 MHz, and decodes FT8 (144.174), CW (144.050)
+upper sideband (USB) voice on 144.300 MHz (144.330 during a nightly net), and decodes FT8 (144.174), CW (144.050)
 APRS (144.800, and the ISS on 145.825), 3600 baud packet (144.950) and SSTV pictures (144.500 and satellites), all at once.
 RTL-SDR dongle -> this PC -> Ethernet -> DSP (filters, FM squelch, FM
 and SSB demodulators) -> this PC
@@ -212,6 +212,12 @@ No `login.json`: no password.
   was right in every 2.2 s and 4 s call tried, but is no guarantee: real contacts are untested. If it finds nothing it keeps the last
   tuning, or 0 after a minute. Two steady tones or FM on 144.300 can move it; noise, a
   carrier and CW do not. Noise that repeats is a pitch to it: tests need noise that does not.
+- SSB net of the South Dublin Radio Club on 144.330, nightly 20:00 to 21:00, by the user's choice (2026-12-25): from 19:55 to 21:10 local time (`NET`, `NET_HOURS`,
+  `net_on()` in `radiolog.py`) the SSB channel is 144.330 in place of 144.300, as core 4 can tune one. It is 5 kHz above the step of
+  144.325 (`MON_USB_UP`); core 4 turns it down by a fifth of a turn a sample. `Monitor.run()` returns at the change and the server calls it
+  again: a few seconds are lost, and the counts since the start begin anew. It waits for a picture to end. Recordings of the net stay even
+  without words. 144.325 mirrors RV62: that must not shut RV62 (`is_leak()`), but its image can disturb the net. Both channels at once
+  would need a second tuner on core 5 with its 6 s in the shared RAM, and more of core 0's audio ring.
 - SSTV pictures, by the user's choice (2026-12-25), on SSTV, ISS-V, SONATE and CSS (`PICTURES` in `radiolog.py`). The DSP
   holds their squelch open until 30 s without a signal (`MON_PICTURE`, `HOLD`), and `Log` fills lost blocks with silence, as
   a gap would shift the picture. At the end of the transmission `sstv_rx` looks for pictures: all of MMSSTV's modes but
@@ -298,7 +304,7 @@ No `login.json`: no password.
 - Recordings without words, by the user's choice (2026-12-25): when Whisper finds none, the recording is deleted (`_wordless()`),
   so it shows as "Transcribing" until then. The same if it only has a phrase Whisper invents for noise (`INVENTED`: "Thank you very much") and
   is mostly noise (`hiss()` in `transcribe.py`). Noise alone is no reason: EI3LI, a real call, is as noisy. If transcribing fails, or Whisper is not
-  installed, it stays. SSTV must be preserved, says the user: never on the channels with pictures; and there sound like SSTV in which no
+  installed, it stays. The net's recordings stay. SSTV must be preserved, says the user: never on the channels with pictures; and there sound like SSTV in which no
   picture was found is kept whole (`like_sstv()`), as `clean()` cut parts out of it as CW.
 - Texts can be corrected on this PC and, with the own password, from the home network (Edit; `POST /api/text`,
   `may_edit()`), not over Tailscale or by guests: the user's choice, 2026-12-25. The first text stays in the `.json`
@@ -537,6 +543,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
   and +1000 Hz, 6 to 20 dB, tuned exactly, same audio as the PC; runs live, none lost or late
 - [x] PC load and watch list hits on the page, live, 2026-12-24
 - [ ] A real SSB contact on 144.300 recorded
+- [x] Switching to 144.330 and back live on the board, and a synthetic voice there, 2026-12-25
+- [ ] The net on 144.330 recorded
 
 CW sweep, 10 seeds, 2026-12-24: case 1 (25 WPM, 15 dB) 10/10 exact; case 2
 (30 WPM, 10 dB, 50% fading) 5/10, CER 2.4%; case 3 (15 WPM, 10 dB, 15% jitter,

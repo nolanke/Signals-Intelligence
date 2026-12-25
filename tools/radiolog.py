@@ -21,7 +21,7 @@ CHUNK = 1344                                        # bytes: 672 samples, a mult
 FS, AUDIO, BLOCK_S = 12500, 320, 0.0256
 FOLDER = os.environ.get("RADIO_LOG") or os.path.join(
     os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "C6472-radio")
-USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN, MODE_BEACON = 1, 0, 2, 3, 4, 5, 6, 7, 8   # modes in src/monitor.h
+USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN, MODE_BEACON, USB_UP = 1, 0, 2, 3, 4, 5, 6, 7, 8, 9   # modes in src/monitor.h
 CHANNELS = [("SSB", 144.300, "SSB calling, upper sideband"), ("SSTV", 144.5, "SSTV pictures, calling frequency of IARU Region 1"),
             ("S-EMG", 144.525, "Local emergency simplex")]
 CHANNELS += [("S%d" % (8 + i), round(145.2 + i * 0.025, 3),
@@ -39,6 +39,8 @@ CHANNELS += [("RV48", 145.6, "EI2TRR Three Rock / EI2TGR Kiltimagh / GB3LY Limav
              ("ISS-V", 145.8, "Voice and pictures (SSTV) from the International Space Station"),
              ("SONATE", 145.88, "Pictures (SSTV) from the satellite SONATE-2, Würzburg"), ("CSS", 145.985, "Voice and pictures (SSTV) from the Chinese Space Station")]
 SSB = 0                                             # index of the one USB channel
+NET = ("NET", 144.33, "South Dublin Radio Club net, nightly 20:00 to 21:00, upper sideband")       # in place of 144.300 then: core 4 can tune one
+NET_HOURS = "19:55", "21:10"                        # local time
 PICTURES = {i for i, c in enumerate(CHANNELS) if c[0] in ("SSTV", "ISS-V", "SONATE", "CSS")}     # their squelch stays open for 30 s, and pictures are looked for
 SSB_LATE = 243                                      # blocks: core 4 looks ahead to tune it (SB_AFTER in src/rxlink.h)
 
@@ -48,6 +50,10 @@ def tuning(sig):
     return sig & 31, ((sig >> 8) - 104) * 10, bool(sig & 128)
 
 
+
+
+def net_on(now=None):
+    return NET_HOURS[0] <= time.strftime("%H:%M", time.localtime(now)) < NET_HOURS[1]
 
 
 def bin_of(mhz):
@@ -71,8 +77,10 @@ LIST = [(b, USB if i == SSB else BETWEEN if CHANNELS[i][0] == "SONATE" else PICT
 
 class Radio(L.Client):
     """dsplink client for mode 2 (src/netapp.h)."""
-    def __init__(self, link):
+    def __init__(self, link, net=False):
+        """net: 144.330 in place of 144.300."""
         L.Client.__init__(self, link)
+        self.list = [(bin_of(NET[1]), USB_UP)] + LIST[1:] if net else LIST
         self.blocks, self.levels, self.missed = {}, [], 0
         self.half, self.slip = [[], []], 0
         self.packet, self.got, self.core1 = None, 0, {}
@@ -105,7 +113,7 @@ class Radio(L.Client):
         self.seq = self.seen = 0
         self.blocks.clear()
         self.ask(1, self.session, 2, tries)
-        self.bins = struct.pack("%db" % (2 * len(LIST)), *[v for p in LIST for v in p])
+        self.bins = struct.pack("%db" % (2 * len(LIST)), *[v for p in self.list for v in p])
         self.ask(5, len(LIST), self.session, tries)
         self.packets(first=True)
         self.ft8(first=True)
@@ -660,7 +668,7 @@ class Activity:
 
     def entries(self):
         """Lowest frequency first."""
-        names = {"%.4f" % (CENTRE + bin_of(c[1]) * STEP): c[0] for c in CHANNELS + [APRS, ISS, FT8, CW]}
+        names = {"%.4f" % (CENTRE + bin_of(c[1]) * STEP): c[0] for c in CHANNELS + [NET, APRS, ISS, FT8, CW]}
         with self.lock:
             live = {"%.4f" % (CENTRE + b * STEP) for b, s in self.now.items()
                     if s["entry"] and self.at and self.at - s["last"] < 1 and time.time() - self.at < 3}
@@ -925,7 +933,7 @@ class Log:
                         self.entries.append(json.loads(line))
                     except ValueError:
                         pass                            # cut short by a power failure
-        self.gate = SsbGate()
+        self.gate, self.net = SsbGate(), False          # net: the USB channel is NET
         self.activity = Activity(folder)
         self.packets = Packets(folder)
         self.ft8 = Ft8Log(folder)
@@ -942,7 +950,7 @@ class Log:
         if c == SSB:
             got, end = self.gate.add(sig, power, pcm)
             if got:
-                t = self.open.setdefault(c, {"start": time.time() - BLOCK_S * (len(got) + SSB_LATE), "blocks": [], "power": 0, "tuned": collections.Counter()})
+                t = self.open.setdefault(c, {"start": time.time() - BLOCK_S * (len(got) + SSB_LATE), "blocks": [], "power": 0, "tuned": collections.Counter(), "net": self.net})
                 t["blocks"] += got
                 if got[-1][0]:                          # loud: count how it was tuned
                     t["tuned"][tuning(sig)[1:]] += 1
@@ -1081,7 +1089,7 @@ class Log:
             return
         if shutil.disk_usage(self.folder).free < 1 << 30:
             raise OSError("less than 1 GB free on the disk")
-        name, mhz, place = CHANNELS[c]
+        name, mhz, place = NET if t.get("net") else CHANNELS[c]
         when = time.localtime(t["start"])
         day = time.strftime("%Y-%m-%d", when)
         key = "%s_%s%03d_%s" % (day, time.strftime("%H%M%S", when), t["start"] % 1 * 1000, name)
@@ -1164,12 +1172,12 @@ class Transcriber:
 
     def _wordless(self, key, t):
         """Deletes a recording in which no words were recognised, by the user's choice. Not where
-        pictures are sent: a picture that was missed has no words either. True if it is gone."""
+        pictures are sent: a picture that was missed has no words either. Nor in the net. True if it is gone."""
         said = "".join(c for w in t["words"] for c in w[2].lower() if c.isalnum())
         if said and not (t.get("hiss", 0) > 0.3 and INVENTED.fullmatch(said)):
             return False
         with self.log.lock:
-            if any(e["id"] == key and e["channel"] in {CHANNELS[i][0] for i in PICTURES} for e in self.log.entries):
+            if any(e["id"] == key and e["channel"] in {CHANNELS[i][0] for i in PICTURES} | {NET[0]} for e in self.log.entries):
                 return False
         for wait in (1, 2, 4, 0):                           # it may be playing just now
             if self.log.remove(lambda e: e["id"] == key):
@@ -1278,10 +1286,11 @@ class Slip:
 
 
 class Monitor:
-    """Dongle to DSP to Log. run() works until stop() or an error."""
+    """Dongle to DSP to Log. run() works until stop() or an error, or until the net
+    begins or ends: then it has to be called again."""
     def __init__(self, log, gain=36.0):
         self.log, self.gain = log, gain
-        self.halt = threading.Event()
+        self.halt, self.net = threading.Event(), False
         self.levels, self.stats = [], {}
         self.skip = self.slips = 0                      # bytes to leave out; times done
 
@@ -1289,7 +1298,8 @@ class Monitor:
         self.halt.set()
 
     def run(self, link=None, seconds=0, tries=20):
-        r = Radio(link or L.UdpLink())
+        self.net = self.log.net = net_on()
+        r, late = Radio(link or L.UdpLink(), self.net), 0
         r.open(tries)
         self.log.gate = SsbGate()
         self.log.activity.reset()
@@ -1393,8 +1403,16 @@ class Monitor:
                                   "clipped": round(100.0 * clip / max(1, looked), 2)}
                     if seconds and sec >= seconds:
                         break
+                    if net_on() != self.net:            # never in a picture; 2 minutes for others to end
+                        late += 1
+                        if not self.log.open or late > 536 and not PICTURES & set(self.log.open):
+                            break
         finally:
             p.terminate()
+            try:
+                p.wait(5)                               # the dongle is free again
+            except subprocess.TimeoutExpired:
+                pass
             self.log.finish()
             self.log.activity.save()
             self.levels = []
@@ -1409,7 +1427,10 @@ if __name__ == "__main__":
     m = Monitor(lg, o.gain)
     print("Listening on %d channels. Recordings go to %s. Ctrl+C stops." % (len(CHANNELS), FOLDER), flush=True)
     try:
-        m.run(seconds=o.seconds)
+        while True:
+            m.run(seconds=o.seconds)
+            if o.seconds:
+                break
     except KeyboardInterrupt:
         pass
     except RuntimeError as e:

@@ -27,7 +27,7 @@ LAUNCHER = os.path.join(CCS, "scripting", "launcher.mjs")
 lock = threading.Lock()
 radio = {"state": "off", "error": None, "monitor": None, "gain": 36.0}      # guarded by lock
 log = R.Log()
-PLACES = {c[0]: c[2] for c in R.CHANNELS}               # today's names, for old recordings too
+PLACES = {c[0]: c[2] for c in R.CHANNELS + [R.NET]}               # today's names, for old recordings too
 texts = None                                            # a Transcriber, set at the start
 
 
@@ -141,9 +141,11 @@ def status():
             c["today"] += e["time"].startswith(today)
             c["last"] = e["time"]
     ch = []
-    for i, (name, mhz, place) in enumerate(R.CHANNELS):
+    for i, (name, mhz, place) in enumerate(R.CHANNELS + [R.NET]):
+        if i in (R.SSB, len(R.CHANNELS)):                   # one of the two is received
+            i = R.SSB if (m is not None and m.net) == (name == R.NET[0]) else len(lv)
         s = seen.get(name, {"today": 0, "last": None})
-        ch.append({"name": name, "mhz": mhz, "place": place, "simplex": i != R.SSB and mhz < 145.5875, "today": s["today"], "last": s["last"],
+        ch.append({"name": name, "mhz": mhz, "place": place, "simplex": name != "SSB" and mhz < 145.5875, "today": s["today"], "last": s["last"],
                    "db": lv[i][0] if i < len(lv) else None, "open": bool(i < len(lv) and lv[i][1])})
     return {"state": state, "error": err, "gain": gain, "stats": m.stats if m else {},
             "counts": dict(log.counts), "folder": R.FOLDER, "keep": log.KEEP_DAYS, "total": total, "hits": hits if texts else None,       # recordings of 24 hours with a term of the watch list

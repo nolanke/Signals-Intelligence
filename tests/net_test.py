@@ -1214,7 +1214,7 @@ def wordless():
     with tempfile.TemporaryDirectory() as d:
         w = lambda s: [[i, i + 1, x] for i, x in enumerate(s.split())]
         cases = [("a", "V17", "", 0.1, 1), ("b", "V17", "... -", 0.1, 1), ("c", "V17", "Go ahead.", 0.5, 0), ("d", "V17", "Thank you very much.", 0.4, 1),
-                 ("e", "V17", "Thank you very much.", 0.1, 0), ("f", "RV62", "Thank you, Mark.", 0.5, 0), ("g", "SSB", "", 0.5, 1)]
+                 ("e", "V17", "Thank you very much.", 0.1, 0), ("f", "RV62", "Thank you, Mark.", 0.5, 0), ("g", "SSB", "", 0.5, 1), ("h", "NET", "", 0.5, 0)]
         cases += [(c, c, s, 0.5, 0) for c in ("SSTV", "ISS-V", "SONATE", "CSS") for s in ("",)]
         with open(os.path.join(d, "log.jsonl"), "w") as f:
             for k, c, _, _, _ in cases:
@@ -1491,6 +1491,56 @@ def packets(link):
     return ok
 
 
+def voice_like(x):
+    """How much SSB audio is like the voice sent, 1 at best."""
+    v = _mon["v"][5000:15000]
+    # Only the part of the voice inside 300-2700 Hz can come back.
+    h = [a / 2.0 ** 19 * math.cos(2 * math.pi * 1500 * (k - 63) / 12500)
+         for k, a in enumerate(B.lowpass(127, 2 * 1200 / 12500.0, 1 << 20))]
+    # The carrier phase is unknown, so compare with the voice and with its
+    # 90-degree shifted copy.
+    if "band" not in _mon:
+        z = sideband(_mon["v"])
+        _mon["band"] = [[sum(a * b for a, b in zip(h, y[4937:15064][i:i + 127])) for i in range(len(v))]
+                        for y in ([q.real for q in z], [q.imag for q in z])]
+    c = lambda a, b: sum(p * q for p, q in zip(a, b))
+    best = 0
+    for s in range(4960, 5100):
+        y = x[s:s + len(v)]
+        best = max(best, math.sqrt(sum(c(w, y) ** 2 / c(w, w) for w in _mon["band"]) / (c(y, y) or 1)))
+    return best
+
+
+def net(link):
+    """The net on 144.330, 5 kHz above its step: the voice, no lower sideband, and RV62,
+    whose mirror image falls there, still opens."""
+    import radiolog as R
+    ok = [R.net_on(time.mktime((2026, 12, 25, h, m, 0, 0, 0, -1))) for h, m in ((19, 54), (19, 55), (21, 9), (21, 10))] == [False, True, True, False]
+    if "net" not in _mon:
+        v, tone = _mon["v"], [math.sin(2 * math.pi * 1000 * k / 12500) for k in range(27500)]
+        _mon["net"] = [fm_channels([(144.33, 6, sideband(v or tone))], 2.2) + _mon["pad"], fm_channels([(144.329, 20, None)], 0.4) + _mon["pad"],
+                       fm_channels([(145.775, 14, tone), (144.325, 5, [-x for x in tone])], 1)]
+    r, out = R.Radio(link, True), []
+    for u in _mon["net"]:
+        r.open()
+        out.append([])
+        for i in range(0, len(u), R.CHUNK):
+            r.data(u[i:i + R.CHUNK])
+            if r.seq % 128 == 0:
+                r._drain(r.WINDOW)
+                out[-1] += r.fetch_audio()
+        r._drain(0)
+        r.ask(3, 0, r.session)
+        out[-1] += r.fetch_audio()
+    like = voice_like([s * 2.0 ** R.tuning(g[1])[0] for g in out[0] if g[0] == R.SSB for s in g[4]]) if _mon["voice"] else 1
+    g = [b for b in out[1] if b[0] == R.SSB and b[2] == 10][0]
+    rej = 10 * math.log10(g[3] / max(1e-9, 16 * sum((v * 2.0 ** (R.tuning(g[1])[0] - 14)) ** 2 for v in g[4]) / len(g[4])))
+    rv62 = sum(R.CHANNELS[b[0]][0] == "RV62" for b in out[2] if b[0] < len(R.CHANNELS))
+    ok = ok and like > 0.9 and rej > 30 and rv62 > 30
+    print("Net on 144.330: %.3f like the original, lower sideband rejected by %.0f dB, RV62 open for %d blocks: %s" % (like, rej, rv62, "OK" if ok else "WRONG"))
+    return ok
+
+
 def monitor(link):
     """All channels at once: known signals in, the right recordings out."""
     import tempfile, wave, radiolog as R
@@ -1562,21 +1612,7 @@ def monitor(link):
     print("1 kHz tone: level %.3f of expected, %.1f dB above the rest: %s" % (amp / 13107, snr, "OK" if good else "WRONG"))
     if _mon["voice"]:
         x = [s * 2.0 ** R.tuning(g[1])[0] for g in got if g[0] == R.SSB for s in g[4]]
-        v = _mon["v"][5000:15000]
-        # Only the part of the voice inside 300-2700 Hz can come back.
-        h = [a / 2.0 ** 19 * math.cos(2 * math.pi * 1500 * (k - 63) / 12500)
-             for k, a in enumerate(B.lowpass(127, 2 * 1200 / 12500.0, 1 << 20))]
-        # The carrier phase is unknown, so compare with the voice and with its
-        # 90-degree shifted copy.
-        if "band" not in _mon:
-            z = sideband(_mon["v"])
-            _mon["band"] = [[sum(a * b for a, b in zip(h, y[4937:15064][i:i + 127])) for i in range(len(v))]
-                            for y in ([q.real for q in z], [q.imag for q in z])]
-        c = lambda a, b: sum(p * q for p, q in zip(a, b))
-        best = 0
-        for s in range(4960, 5100):
-            y = x[s:s + len(v)]
-            best = max(best, math.sqrt(sum(c(w, y) ** 2 / c(w, w) for w in _mon["band"]) / (c(y, y) or 1)))
+        best = voice_like(x)
         good &= best > 0.9
         print("Upper sideband voice: %.3f like the original: %s" % (best, "OK" if best > 0.9 else "WRONG"))
     with tempfile.TemporaryDirectory() as d:

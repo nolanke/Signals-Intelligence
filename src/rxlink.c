@@ -12,7 +12,7 @@ qp_msg_t g_qp_out[QP_OUT];
 qp_stat_t g_qp_stat;
 #endif
 static rx_block_t l_b;
-static uint32_t l_sent[4], l_half[4], l_phase;
+static uint32_t l_sent[4], l_half[4], l_phase, l_up;
 
 void rx_link_init(void)
 {
@@ -34,6 +34,8 @@ void rx_link_init(void)
 }
 
 void rx_phase(uint32_t pos) { l_phase = pos < RX_SLOT ? pos : RX_NONE; l_half[0] = l_half[1] = l_half[2] = l_half[3] = 0; }
+
+void rx_up(int up) { l_up = up ? 1u : 0u; }
 
 void sb_clear(void)
 {
@@ -57,6 +59,7 @@ static void go(int core, uint32_t block)
     l_b.block = block;
     /* 46875 blocks are exactly 80 times 15 s. */
     l_b.pos = l_phase == RX_NONE ? RX_NONE : (block % 46875u * RX_BLK + l_phase) % RX_SLOT;
+    if (core == 4) l_b.pos = l_up;
     share_push(&in[n % RX_IN], &l_b, SHARE_WORDS(rx_block_t), core);
 }
 
