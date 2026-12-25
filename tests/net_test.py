@@ -1208,6 +1208,30 @@ def expiry():
     return ok
 
 
+def wordless():
+    """No words: the recording goes, with its line. Words, and channels with pictures: it stays."""
+    import json, tempfile, threading, training, radiolog as R
+    with tempfile.TemporaryDirectory() as d:
+        w = lambda s: [[i, i + 1, x] for i, x in enumerate(s.split())]
+        cases = [("a", "V17", "", 0.1, 1), ("b", "V17", "... -", 0.1, 1), ("c", "V17", "Go ahead.", 0.5, 0), ("d", "V17", "Thank you very much.", 0.4, 1),
+                 ("e", "V17", "Thank you very much.", 0.1, 0), ("f", "RV62", "Thank you, Mark.", 0.5, 0), ("g", "SSB", "", 0.5, 1)]
+        cases += [(c, c, s, 0.5, 0) for c in ("SSTV", "ISS-V", "SONATE", "CSS") for s in ("",)]
+        with open(os.path.join(d, "log.jsonl"), "w") as f:
+            for k, c, _, _, _ in cases:
+                open(os.path.join(d, k + ".wav"), "w").close()
+                f.write(json.dumps({"id": k, "channel": c, "file": k + ".wav", "time": time.strftime("%Y-%m-%d %H:%M:%S")}) + "\n")
+        lg = R.Log(d)
+        t = R.Transcriber.__new__(R.Transcriber)
+        t.log = lg
+        ok = [t._wordless(k, {"words": w(s), "hiss": h}) for k, _, s, h, _ in cases] == [bool(x[4]) for x in cases]
+        stay = [x[0] for x in cases if not x[4]]
+        with open(lg.path) as f:
+            ok &= [json.loads(x)["id"] for x in f] == [e["id"] for e in lg.entries] == stay
+        ok &= sorted(n for n in os.listdir(d) if n.endswith(".wav")) == sorted(k + ".wav" for k in stay)
+    print("Recordings without words deleted, not where pictures are sent: %s" % ("OK" if ok else "WRONG"))
+    return ok
+
+
 def pictures():
     """SSTV: pictures the decoder's own transmitter made, sent through the log as the DSP
     gives them: weak, with Doppler, a fade, lost blocks. And what is not a picture."""
@@ -1273,6 +1297,22 @@ def pictures():
             ok &= fine
             print("SSTV %s on %s, %s: %d of %d lines, mean error %.1f of 255: %s" % (
                 mode, name, "without its start" if skip else "Doppler 5 kHz, a fade of 3 s", ph, rows, err, "OK" if fine else "WRONG"))
+        # A picture that the decoder missed: its sound is kept whole, not taken for CW.
+        with tempfile.TemporaryDirectory() as d2:
+            l2, was = R.Log(d2), S.pictures
+            S.pictures = lambda pcm, rate: []
+            try:
+                send(l2, c["SONATE"], x, (3000, -3000))
+                l2.finish()
+            finally:
+                S.pictures = was
+            missed = bool(l2.entries) and abs(l2.entries[0]["seconds"] - len(x) / R.FS) < 0.5
+        noise = lambda a: [int(rnd.gauss(0, a)) for _ in range(R.FS * 20)]
+        block = lambda x: [(1, x[i:i + 320]) for i in range(0, len(x) - 319, 320)]
+        cwtone = [int(9000 * math.sin(2 * math.pi * 1500 * i / R.FS)) * (i // 1000 % 3 > 0) for i in range(R.FS * 20)]
+        missed &= [R.like_sstv(block(v)) for v in ([a + b for a, b in zip(x, noise(3000))], speech() * 4, noise(9000), cwtone)] == [True, False, False, False]
+        ok &= missed
+        print("SSTV that was not decoded is kept: %s" % ("OK" if missed else "WRONG"))
         # A picture with its recording in an export, and gone with it after 10 days.
         z = export.build(lg, "2000-01-01 00:00:00", "2099-01-01 00:00:00")
         with zipfile.ZipFile(z) as f:

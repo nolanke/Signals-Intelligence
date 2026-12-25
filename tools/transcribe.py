@@ -2,7 +2,7 @@
 
 Started by web/server.py with the Python of %LOCALAPPDATA%\\C6472-whisper (made by
 tools/setup_whisper.ps1). Reads one WAV path per line; answers each with one line
-of JSON: {"text": ..., "words": [[start, end, word], ...]} or {"error": ...}.
+of JSON: {"text": ..., "words": [[start, end, word], ...], "hiss": ...} or {"error": ...}.
 
   <that python> tools/transcribe.py <model folder> [words.json, see tools/training.py]
 """
@@ -22,6 +22,17 @@ def load(path):
     return np.interp(np.arange(n) * rate / 16000, np.arange(len(x)), x).astype(np.float32)
 
 
+def hiss(x):
+    """How much a recording is like noise: 0 for a tone, 0.56 for noise; speech 0 to 0.5, by its strength."""
+    at = range(0, len(x) - 640, 320)
+    if len(at) < 4:
+        return 0.0
+    s = np.abs(np.fft.rfft(np.stack([x[i:i + 640] * np.hanning(640) for i in at]), axis=1))[:, 8:129] ** 2 + 1e-9
+    e = s.sum(1)
+    s = s[e > np.percentile(e, 90) * 0.03]
+    return round(float(np.median(np.exp(np.log(s).mean(1)) / s.mean(1))), 2)
+
+
 # Tells Whisper what to expect, with callsigns that nobody has. On short calls it then
 # hears Golf Kilo Bravo, not "Tukov Kila Bravo"; long recordings lost whole sentences.
 HINT = "Amateur radio in Ireland. This is Echo India 0, Uniform Victor Whiskey, calling Golf Mike 9, X-ray Yankee Zulu, listening through."
@@ -34,7 +45,7 @@ def transcribe(model, path, told=None):
     r = recognise(model, x, HINT if len(x) < SHORT * 16000 else None, told)
     if any(w in r["text"] for w in ("India 0", "Victor Whiskey", "Mike 9", "Yankee Zulu")):     # the hint, not the recording
         r = recognise(model, x, None, told)
-    return r
+    return dict(r, hiss=hiss(x))
 
 
 def recognise(model, x, hint, told=None):

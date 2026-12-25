@@ -630,6 +630,7 @@ def net_test():
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import net_test as T
     ok = T.expiry()
+    ok &= T.wordless()
     ok &= T.pictures()
     ok &= T.beacons()
     ok &= T.ident()

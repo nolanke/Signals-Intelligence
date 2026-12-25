@@ -38,7 +38,7 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   for the monitor (Windows' own voice in FM and SSB, CW identification, plain
   carrier, a signal between two channels, a mirror image, a carrier in the
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
-  `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings, a lost byte in the dongle's stream,
+  `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings and those without words, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
   the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, ISS passes, the watch list and callsigns, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
@@ -295,6 +295,11 @@ No `login.json`: no password.
   real FM voice. Recordings under 6 s get a hint (`HINT`) with made-up callsigns: tried on
   real ones 2026-12-24, short calls came out right, but longer ones lost sentences, and
   noise stayed empty. Callsigns are often wrong. Without the install there is no text.
+- Recordings without words, by the user's choice (2026-12-25): when Whisper finds none, the recording is deleted (`_wordless()`),
+  so it shows as "Transcribing" until then. The same if it only has a phrase Whisper invents for noise (`INVENTED`: "Thank you very much") and
+  is mostly noise (`hiss()` in `transcribe.py`). Noise alone is no reason: EI3LI, a real call, is as noisy. If transcribing fails, or Whisper is not
+  installed, it stays. SSTV must be preserved, says the user: never on the channels with pictures; and there sound like SSTV in which no
+  picture was found is kept whole (`like_sstv()`), as `clean()` cut parts out of it as CW.
 - Texts can be corrected on this PC and, with the own password, from the home network (Edit; `POST /api/text`,
   `may_edit()`), not over Tailscale or by guests: the user's choice, 2026-12-25. The first text stays in the `.json`
   under `first`. Nothing is emailed.

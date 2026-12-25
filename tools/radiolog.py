@@ -6,7 +6,7 @@
 The web page (web/server.py) starts and shows the same thing. Files go to
 %LOCALAPPDATA%\\C6472-radio, or the folder in RADIO_LOG. Standard library only.
 """
-import argparse, array, collections, json, math, os, queue, shutil, struct
+import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -417,6 +417,27 @@ def steady(blocks):
         elif quiet <= 40:
             out.append((sig, pcm))
     return out
+
+
+def like_sstv(blocks):
+    """Sound that may be a picture even if none was found: most of it, and 8 s or more, is one
+    tone that moves between 1100 and 2500 Hz. clean() would take that for CW."""
+    x = [v for sig, pcm in steady(blocks) if sig for v in pcm]
+    at, n, lag = [], 0, 3
+    for i in range(0, len(x) - F, 4 * F):
+        s, n = x[i:i + F], n + 1
+        e = sum(v * v for v in s) + 1e-9
+        f = math.acos(max(-1.0, min(1.0, sum(u * v for u, v in zip(s, s[1:])) / e))) * FS / (2 * math.pi)
+        m, a, b = s[lag:-lag], s[2 * lag:], s[:-2 * lag]
+        t = [u + v for u, v in zip(a, b)]
+        g = sum(u * v for u, v in zip(t, m)) / (sum(v * v for v in m) + 1e-9)
+        left = sum((u - g * v) ** 2 for u, v in zip(t, m)) / (sum(v * v for v in a) + sum(v * v for v in b) + 1e-9)
+        if 1100 < f < 2500 and left < 0.5:
+            at.append(f)
+    if len(at) < max(0.6 * n, 8 * FS / (4 * F)):
+        return False
+    mid = sum(at) / len(at)
+    return sum((f - mid) ** 2 for f in at) / len(at) > 40 ** 2
 
 
 def uncut(blocks):
@@ -959,18 +980,22 @@ class Log:
         self.work.join()
 
     def expire(self, now=None):
-        """Delete recordings older than KEEP_DAYS and their lines in log.jsonl.
-        Only files named in the log are touched. Returns how many went."""
+        """Delete recordings older than KEEP_DAYS. Returns how many went."""
         cut = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime((now or time.time()) - 86400 * self.KEEP_DAYS))
+        return self.remove(lambda e: e["time"] < cut)
+
+    def remove(self, which):
+        """Delete the recordings for which which(entry) is true, and their lines in log.jsonl.
+        Only files named in the log are touched. Returns how many went."""
         root, gone, keep = os.path.realpath(self.folder), set(), []
         with self.lock:
-            if not any(e["time"] < cut for e in self.entries):
+            if not any(which(e) for e in self.entries):
                 return 0
             with open(self.path, encoding="utf-8") as f:
                 for line in f:
                     try:
                         e = json.loads(line)
-                        old = e["time"] < cut
+                        old = which(e)
                         p = os.path.realpath(os.path.join(root, e["file"]))
                     except (ValueError, KeyError, TypeError):
                         keep.append(line)
@@ -980,7 +1005,7 @@ class Log:
                             os.remove(p)
                         except FileNotFoundError:
                             pass
-                        except OSError:                 # in use: try again next hour
+                        except OSError:                 # in use: next time
                             keep.append(line)
                             continue
                         gone.add(e["id"])
@@ -1048,7 +1073,7 @@ class Log:
         found = []
         if c in PICTURES:
             found = self._pictures(t["blocks"])
-            pcm, why = (uncut if found else lambda b: clean(steady(b)))(t["blocks"])
+            pcm, why = (uncut if found or like_sstv(t["blocks"]) else lambda b: clean(steady(b)))(t["blocks"])
         else:
             pcm, why = (clean_ssb if c == SSB else clean)(t["blocks"])
         if why:
@@ -1085,6 +1110,10 @@ class Log:
         self.counts["saved"] += 1
         if self.on_entry:
             self.on_entry(e)
+
+
+# What Whisper writes for plain noise. It counts as no words only if the recording is mostly noise.
+INVENTED = re.compile("(thankyou(verymuch|somuch)?|thanks?(you)?forwatching|(we|i)llseeyou(nexttime|nextweek|later)|bye|you)+")
 
 
 class Transcriber:
@@ -1132,6 +1161,21 @@ class Transcriber:
         own = [x for c in CHANNELS if key.endswith("_" + c[0]) for x in mentions.CALL.findall(c[2])]    # the repeater's
         with self.lock:
             self.done[key] = dict(t, hits=mentions.hits(t["words"], self.watch), calls=mentions.callsigns(t["words"], own, "_RV" in key))
+
+    def _wordless(self, key, t):
+        """Deletes a recording in which no words were recognised, by the user's choice. Not where
+        pictures are sent: a picture that was missed has no words either. True if it is gone."""
+        said = "".join(c for w in t["words"] for c in w[2].lower() if c.isalnum())
+        if said and not (t.get("hiss", 0) > 0.3 and INVENTED.fullmatch(said)):
+            return False
+        with self.log.lock:
+            if any(e["id"] == key and e["channel"] in {CHANNELS[i][0] for i in PICTURES} for e in self.log.entries):
+                return False
+        for wait in (1, 2, 4, 0):                           # it may be playing just now
+            if self.log.remove(lambda e: e["id"] == key):
+                return True
+            time.sleep(wait)
+        return False
 
     def edit(self, key, text):
         """The user's correction, or with None the first text again. The first text stays
@@ -1189,6 +1233,10 @@ class Transcriber:
                 t = json.loads(p.stdout.readline() or "{}")
                 if "words" not in t:
                     raise OSError(t.get("error", "the transcriber stopped"))
+                if self._wordless(key, t):
+                    time.sleep(min(120, time.monotonic() - began))
+                    continue
+                t.pop("hiss", None)
                 t = self.lessons.improve(t)
                 with open(wav[:-4] + ".json", "w", encoding="utf-8") as f:
                     json.dump(t, f, ensure_ascii=False)

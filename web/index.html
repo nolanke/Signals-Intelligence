@@ -177,7 +177,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
 <script>
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
-var want = "", day = "", newest = null, timer = null, state = "off", queue = [], current = null, player = $("player"), gainSet = false, turn = 0, first = false, onAir = false, missed = 0, mine = false, only = false, mentioned = 0;
+var want = "", day = "", newest = null, timer = null, state = "off", queue = [], current = null, player = $("player"), gainSet = false, turn = 0, first = false, onAir = false, missed = 0, mine = false, only = false, mentioned = 0, had = [];
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
 function fmt(n, d) { return Number(n || 0).toLocaleString("en-IE", {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}); }
 var kept = {};                                             /* what has not changed is not sent again */
@@ -578,12 +578,17 @@ function poll() {
     $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);
     if (only && m !== mentioned) newest = null;             /* a text can come long after its recording */
     mentioned = m;
-    var ids = log.map(function (e) { return e.id; }), k = newest ? ids.indexOf(newest) : -1;
+    var ids = log.map(function (e) { return e.id; });
+    if (newest && ids.indexOf(newest) < 0) newest = had.filter(function (i) { return ids.indexOf(i) >= 0; })[0] || null;       /* deleted: no words in it */
+    had = ids;
+    var k = newest ? ids.indexOf(newest) : -1;
     sets = x[1].groups;
     var added = k > 0 ? log.slice(0, k) : [], heads = {};
     document.querySelectorAll("#rows .grp").forEach(function (h) { heads[h.dataset.g] = h; });
     if (k < 0 || added.some(function (e) { return !heads[e.channel]; })) $("rows").innerHTML = grouped(log) || '<tr><td colspan="7"><small>No recordings here yet.</small></td></tr>';
     else added.reverse().forEach(function (e) { heads[e.channel].insertAdjacentHTML("afterend", row(e)); });
+    document.querySelectorAll("#rows tr[data-id]").forEach(function (r) { if (ids.indexOf(r.dataset.id) < 0 && !r.querySelector(".fix")) r.remove(); });
+    document.querySelectorAll("#rows .grp, #rows .more").forEach(function (h) { if (!sets.some(function (g) { return g.name === h.dataset.g; })) h.remove(); });
     groups();
     var all = sets.reduce(function (a, g) { return a + g.found; }, 0), hits = sets.reduce(function (a, g) { return a + g.mentions; }, 0), at = sets.map(function (g) { return g.last; }).sort().pop();
     $("recsum").innerHTML = !all ? "none" : (hits ? '<span class="tag">Watch list: ' + fmt(hits) + '</span> ' : "") + fmt(all) + (all === 1 ? " recording" : " recordings") + ", last " + (at.slice(0, 10) === today ? at.slice(11, 16) : at.slice(0, 16));
