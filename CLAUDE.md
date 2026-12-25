@@ -1,0 +1,506 @@
+# CLAUDE.md - 2 m radio monitor on the TMS320C6472 EVM
+
+Main application: records FM voice on the 25 kHz channels of the 2 m band and
+upper sideband (USB) voice on 144.300 MHz, and decodes FT8 (144.174), CW (144.050)
+APRS (144.800, and the ISS on 145.825) and 3600 baud packet (144.950), all at once.
+RTL-SDR dongle -> this PC -> Ethernet -> DSP (filters, FM squelch, FM
+and SSB demodulators) -> this PC
+(drops CW identification, WAV files, web dashboard). 2 m only, by the user's
+choice. The board is a TI TMDXEVM6472 (six-core C64x+ DSP, made by eInfochips),
+programmed in bare-metal C. The benchmark, APRS and CW programs came first; they
+are off the web page but their sources and tests stay, as the monitor uses them.
+
+**Not the C6201/C6701 PCI EVM.** `../TMSC6201` and SPRU269F describe that older
+board. Do not take addresses, switch settings, linker files or tools from them.
+
+## Commands
+
+- `py -3.9 build.py test` - check the results on the PC. Run after every change.
+- `py -3.9 build.py dsp` - DSP image, `build/c6472_bench.out`
+- `py -3.9 build.py tables` - regenerate `src/tables.h` and `src/aprs_tables.h`
+- `py -3.9 build.py aprs-test` - APRS receiver on the PC; must find every frame
+  in `tests/aprs_expected.txt`
+- `py -3.9 build.py aprs-dsp` - `build/c6472_aprs.out` and `build/iq.bin`
+- `py -3.9 build.py cw-test` - synthetic Morse in noise, decoded on the PC; each
+  case must stay within its error limit. Writes `build/cw_pc.txt`
+- `py -3.9 build.py cw-dsp` - `build/c6472_cw.out` and `build/cw.bin`
+- `py -3.9 tests/cw_sweep.py` - every CW case with 10 noise seeds: exact runs
+  and character error rate. Run it after any change to `src/cw.c`
+- `py -3.13 web/server.py [--gain 36] [--no-start] [--lan]` - the dashboard at
+  http://127.0.0.1:8472. `--lan`: other PCs can look and listen, not start or stop
+  (on at sign-in, by the user's choice). Records at once; builds and loads the DSP
+  program over USB if the board does not answer; retries problems every 30 s
+- `py -3.13 tools/radiolog.py [--gain 36] [--seconds N]` - same without the page
+- `tools/setup_whisper.ps1` - installs speech to text in `%LOCALAPPDATA%\C6472-whisper`
+- `tools/autostart.ps1 [-Remove] [-Lan]` - start the dashboard, hidden, at sign-in
+- `py -3.9 build.py net-test` - Ethernet service on the PC: ARP, ping, UDP, bad
+  and lost packets, the APRS recording, synthetic RTL-SDR signals for APRS and
+  for the monitor (Windows' own voice in FM and SSB, CW identification, plain
+  carrier, a signal between two channels, a mirror image, a carrier in the
+  lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
+  `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings, a lost byte in the dongle's stream,
+  FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
+  CW of known text, strength and speed, ISS passes, the watch list and callsigns, and
+  the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
+- `py -3.9 build.py net-dsp` - `build/c6472_net.out` (cores 0, 1), `c6472_ft8.out`
+  (core 2), `c6472_cwrx.out` (core 3), `c6472_ssb.out` (core 4) and `c6472_qpsk.out` (core 5); start them on the board with
+  `debug/run_net.js` (launcher line below), which leaves them running
+- `py -3.9 build.py net-board` - same recording and signal through the board over
+  Ethernet, plus the DSP load. Stop the dashboard first. Needs the program
+  running and this PC at 192.168.2.101
+- `py -3.9 tools/dsplink.py live --mhz 144.8 --gain 20` - live APRS from an
+  RTL-SDR dongle, decoded on the DSP. Also `hello` and `replay`
+- `debug/ethprobe.js` - prints the Ethernet pins, power, EMAC0 and PHY registers
+- `py -3.9 build.py clean`
+- Run on the board (core 0, about 30 s; resets the DSP through the GEL file):
+  `D:/ti/ccs2110/ccs/ccs_base/cloudagent/node.exe D:/ti/ccs2110/ccs/scripting/launcher.mjs <full path>/debug/run.js`
+  `debug/probe.js` only connects and reads the device ID. `debug/run_aprs.js`
+  runs the receiver; loading `iq.bin` into DDR2 takes 80 s over the XDS100.
+  `debug/run_cw.js` runs the CW decoder (33 s load) and checks that the DSP
+  printed the same texts as `build/cw_pc.txt`.
+
+Use `py -3.9`; plain `python` is the Microsoft Store stub on this PC.
+`test` needs gcc or clang, or `CC` set. This PC has no native C compiler
+installed; the PC tests were run with Zig's C compiler from pip
+(`py -3.9 -m pip install ziglang`, then `CC=py -3.9 -m ziglang cc`). `dsp` needs TI `cl6x`, found automatically or through `C6X_CGT`. If a
+compiler is missing, say so; do not report that build as passing.
+
+## Layout
+
+- `src/main.c` - benchmark table, timing, report. Results are in `g_bench`;
+  `g_done` is 1 = pass, 2 = wrong result, 3 = not a C6472
+- `src/kernels.c` - portable DSP code, no hardware access
+- `src/platform_c6472.c` - clocks, caches, device ID
+- `src/tables.h` - generated by `build.py`; do not edit by hand
+- `tests/platform_host.c` - PC stand-in. Its timings are fake
+- `link/c6472.cmd` - memory layout; everything is in the core's own L2
+- `src/aprs.c` - receiver stages: low-pass/decimate by 3, FM discriminator,
+  tone correlators, clock recovery + NRZI + HDLC + CRC. `src/aprs_main.c` runs
+  them on the IQ image at DDR2 0xE0000000 (`iq_image()` in the platform files)
+- `src/emac_c6472.c` - EMAC0 driver, polled. With `platform_c6472.c`, the only
+  files that touch hardware registers
+- `src/net.c` - ARP, ping, UDP; `src/netapp.c` - the UDP service (protocol in
+  `src/netapp.h`); `src/ddc.c` - RTL-SDR bytes at 1.25 MS/s to 39 kS/s I/Q;
+  `src/net_main.c` - main loop, no printf
+- `src/monitor.c` - the monitor on the DSP: 2.4 MS/s into 192 channels of 12.5 kHz
+  (3072-tap polyphase filter, 192-point FFT with C64x+ intrinsics), squelch, FM,
+  12.5 kS/s audio. Runs on core 0. The intrinsics and the plain C must give the
+  same audio hash on PC and board
+- `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/cwrx_main.c` - core 3;
+  `src/ssb.c`, `src/ssb_main.c` - core 4; `src/qpsk.c`, `src/qpsk_main.c` - core 5.
+  `src/share.c` - records between cores; `src/rxlink.[ch]` - what passes between core 0
+  and these four, at fixed addresses (`link/c6472.cmd`, `link/c6472_rx.cmd`)
+- `tests/il2p_model.py` - IL2P written from its specification, not from `qpsk.c`; gives the
+  specification's three examples exactly
+- `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
+- `tools/isspass.py` - ISS pass times; `tools/mentions.py` - watch list and email
+- `third_party/ft8_lib` - FT8 synchronisation, error correction and messages, MIT
+  licence, C99. Its README.txt names the two changes. `ft8.c` and `ft8fine.c` use its headers and are
+  C99 too; everything else stays C89
+- `tests/ft8/` - two off-air FT8 recordings from ft8_lib and WSJT-X's decodes of them
+- `tools/radiolog.py` - `CHANNELS` list, dongle, CW removal (`frames`, `split`),
+  WAV files and `log.jsonl`
+- `tools/dsplink.py` - UDP client; `tests/net_test.py`, `tests/net_host.c` - tests
+- `src/cw.c` - CW decoder: FFT tone search (uses `fft_q15`), quadrature tone
+  detector (12 ms), adaptive key thresholds, speed learnt from the first 8
+  strong marks, then the first seconds are decoded again with what was learnt
+- `build.py` `CW_CASES` - the test signals and each one's error limit
+- `web/index.html` - the dashboard: one file, no outside libraries. Title, by the
+  user's choice: "Signals Intelligence - 2m band", without "band" on a phone (`.wide`), to stay on one line. The channel cards
+  show only what was heard in the 6, 12 or 24 hours chosen under the waterfall (`channels()`; a button shows the rest), by the
+  user's choice; all are still recorded. The waterfall shows 6, 12 or 24 hours; its heading, colour key and
+  selector are under it, by the user's choice, so that it joins the band chart. A click
+  on a channel card plays its newest recording. DSP load is at the right of the header, a bar for each
+  core (`cores()`: name a core's job there),
+  and one for this PC's processor. Not its temperature: Windows' "Thermal Zone" counter stays
+  at 27.9 C under any load here. Recordings
+  are grouped by channel, newest on top, and closed until clicked, like the FT8, CW, packet, APRS and
+  frequency lists (`fold()`), by the user's choice
+- `web/server.py` - its server; `web/login.py` - passwords and cookies
+
+## Who can reach the page
+
+All by the user's choice, 2026-12-24. Everybody but this PC can look and listen, not
+start or stop.
+
+| From | Address | Password | Needs |
+|---|---|---|---|
+| This PC | http://127.0.0.1:8472 | own (`login.json`) | - |
+| Home network | http://(LAN address):8472 | own | `--lan`, firewall rule "2m-monitor": TCP 8472, LocalSubnet |
+| The user's Tailscale devices | http://(PC name) | own | `tailscale serve` to 8472 |
+| A guest, no account | https://(PC).(tailnet).ts.net | guest (`guest.json`) | `tailscale funnel` to 8473 |
+
+- Never a router port, and never `funnel` to 8472: that is plain HTTP with the short
+  password. 8473 (class `Guest`) listens on 127.0.0.1, only if there is a guest password.
+  It takes only that one, leaves out the folder, error texts and email state, and
+  serves 40 connections at most.
+- `serve` and `funnel` connect from 127.0.0.1, so `peer()` reads X-Forwarded-For. Use
+  `peer()`, not `client_address`, to decide who is local.
+- `login.json` and `guest.json` in the recordings folder hold salted hashes. Change them
+  with `--set-password` or `--guest-password`, then restart the dashboard. 5 wrong tries
+  from one address, or 30 in all, close the login for a minute. Cookies last 30 days.
+- Keep passwords, tailnet name and addresses out of the project. New data for the page:
+  ask whether a guest may see it.
+- The page asks every second: unchanged answers are 304 (ETag), others gzip. About 2 kB/s
+  for each viewer instead of 340.
+
+## Web API (web/server.py)
+
+With a password set, all of it needs the cookie that `POST /login` gives; else 401.
+No `login.json`: no password.
+
+- `GET /api/status` - state off/starting/on/stopping, error, levels, counts, `pc` (load, %),
+  `hits` (recordings of the last 24 hours with a term of the watch list)
+- `GET /api/log?channel=&day=YYYY-MM-DD&mention=1` - `groups`: the channels with their counts; `entries`:
+  the newest 50 of each channel, or 300 of the one asked for; `wave` = outline;
+  `mention`: only those with a term of the watch list
+- `GET /api/activity` - every active frequency, first and last heard, time on air;
+  `levels`: dB of every step now, for the band chart
+- `GET /api/packets` - newest 100 APRS packets; `/api/ft8`, `/api/cw` - newest 200;
+  `furthest`: the most distant FT8 station of the 10 days, km between locator squares
+- `GET /api/qpsk` - newest 200 packets of 144.950; `report`: state of the packet map reports
+- `GET /api/waterfall` - which step was active in each 10 minutes of the last 24 hours, how
+  strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
+- `GET /api/export?from=&to=&channel=&note=[&count=1]` - ZIP for evidence or reports
+  (`tools/export.py`): report, WAV files, tables, SHA-256 sums. Not for guests
+- `GET /api/iss` - ISS passes of 10 degrees or more in the next 24 hours
+- `GET /api/audio?id=` - the WAV file, with byte ranges
+- `POST /api/start?gain=`, `POST /api/stop`. Other sites' POSTs are refused
+
+## How the monitor decides
+
+- Channels, by the user's choice (2026-12-24): 25 kHz spacing, S8-S22
+  (145.200-145.550, S20 = 145.500), 144.525, the outputs of
+  RV48, RV49, RV50, RV52, RV54, RV56, RV59, RV60, RV61 and RV62 (145.600-145.775; RV50, 145.625, and
+  RV59, 145.7375, added 2026-12-25; RV56 and
+  RV62 are linked and carry the same audio; names from the list of irts.ie, 28/11/2026), V17 (145.2125, EI2MOG Dundalk
+  Amateur Radio Society), and USB on 144.300. Dongle centre 145.050 MHz, 2.4 MS/s.
+- Dongle gain 36 dB, since 2026-12-25; 25 before. At 25 its own noise hid weak signals: from 25 to 36 the
+  noise rises by 7 dB, a signal by 11 (EI4FNB: 14 dB over the noise, then 18). Above 36 little more is won.
+  Levels are therefore 11 dB higher than in older recordings. The strongest repeater comes in at -17 dB, nothing clipped.
+- The filter bank still has 12.5 kHz steps and 17 kHz wide filters. All 192
+  steps are measured: if the signal is stronger on the next step, the channel
+  stays shut, so of RV48/RV49/RV50 or RV59/RV60/RV61/RV62 only the stronger is recorded. Signals on other 12.5 kHz channels are therefore not recorded.
+- The dongle's stream sometimes loses an odd number of bytes. I and Q are then
+  swapped until the next slip and signals appear mirrored about the centre (V17 on
+  144.8875, RV62 on 144.525: seen 2026-12-24). `twin_block()` in `monitor.c` counts the
+  blocks in which a signal has a mirrored twin of the size a lost byte gives; `Slip` in
+  `radiolog.py` then drops one byte, within about 0.5 s of a signal. Blocks with a step
+  above -21 dB do not count: 144.950 (local, -7 dB) overloads the dongle, which mirrors it
+  in a good stream too. Until then two rules help: a channel stays shut if its mirror
+  frequency is 3 dB stronger, and the centre is where no channel mirrors another.
+- FM squelch: envelope steadiness, mean(p^2)/mean(p)^2, 1 for FM and 2 for noise,
+  so it does not depend on the level. 5 or more opening in the same 25.6 ms are
+  refused (overload).
+- USB: 300-2700 Hz, tuned by itself for stations up to 1 kHz off, on core 4 (`ssb.c`; the
+  method is described there). It keeps 6.1 s of the 144.300 step and looks ahead, so the
+  audio is 6.2 s late (`SSB_LATE`), already tuned from the first word. With real FM voices
+  turned into SSB (24 of 9 s, 2026-12-24): right within 30 Hz for over 90% of the time in 21 at
+  12 dB, 18 at 6 dB, 13 at 2 dB; mostly within 10 Hz. "Sure" (`tuned_sure`, no "?" on the page)
+  was right in every 2.2 s and 4 s call tried, but is no guarantee: real contacts are untested. If it finds nothing it keeps the last
+  tuning, or 0 after a minute. Two steady tones or FM on 144.300 can move it; noise, a
+  carrier and CW do not. Noise that repeats is a pitch to it: tests need noise that does not.
+- The DSP sends all of the USB audio; `SsbGate` in `radiolog.py` opens when
+  the upper sideband is 3 dB above its usual noise and above the lower sideband,
+  and closes 1.5 s after the last syllable.
+- An FM transmission ends 0.5 s after the signal. It is kept if it has 0.4 s of sound
+  that is neither a single tone (CW) nor hiss; CW parts are cut out.
+  EI2SBR (RV62) sends 600 Hz with a strong third harmonic, so `keyed()` looks for
+  one steady pitch with its harmonics. Digital modes
+  are not recognised and are saved as noise.
+- Active frequencies: the DSP counts, for each step from 143.8875 to 146.2125 MHz, the
+  blocks with a steady envelope (`band_block()`, message 8); the PC also counts a
+  level 8 dB over the usual noise (`Activity`). Kept in `activity.json`, 10 days.
+  Step 0 (145.050, also the RV52 input) is the dongle's own DC and is left out.
+- APRS, 144.800 MHz: core 0 passes that step of the filter bank to core 1, which runs
+  three 1200 baud receivers with different tone balance (`src/packet.c`). Tone window 13 samples, and a 5.5 kHz
+  filter before the FM detector: with 10 samples and no filter, real packets 10 dB over the noise had wrong bits. Cores only
+  write into each other's L2 (0x1n800000, SPRS612G memory map; snooped, SPRU871K
+  4.3.8), and every record has a check sum. Packets go to `packets.jsonl`, 10 days.
+- ISS, 145.825 MHz: the same receivers again, on core 1, but without that filter. Doppler (3.4 kHz at most) is a
+  steady offset after the FM discriminator; `pk_poll()` takes the mean away. Without
+  that nothing decodes at the largest shift.
+- ISS passes: `tools/isspass.py`, own SGP4, checked against the sgp4 and skyfield
+  libraries (not needed to run). Orbit from celestrak.org every 3 days, agreed with the
+  user; kept in `iss.json`. The locator comes from `station.json` and is never sent.
+- FT8, 144.174 MHz USB, audio 200-3000 Hz: core 2. The PC tells the DSP where the UTC
+  15 s periods start (`SlotClock`: the smallest delay of the samples), so this PC's clock
+  must be right within about 1 s. The library finds candidates; `ft8fine.c` decodes them with the
+  phase of the tones, 1 to 3 symbols together, integers only; each message is then taken out of the
+  samples and the rest is looked at again, 3 times in all. 16 of 18 and 18 of 20 messages of WSJT-X, none
+  that it does not have, none from noise. Synthetic: 18 of 18 at -19 dB, about half at -20.5 dB; the
+  library alone 7 at -19 dB. Strengths read up to 11 dB above WSJT-X's on a full
+  band and are right within 1 dB for test signals. `ft8.jsonl`, 10 days.
+- PSK Reporter: `tools/pskreporter.py` sends the FT8 stations heard, by the user's choice
+  (2026-12-24). On only with `station.json` (callsign, locator, `"pskreporter": true`) in
+  the recordings folder; keep these out of the project. A packet at most every 5 minutes,
+  a callsign once an hour, none known only by its hash. RR73 looks like a locator but
+  ends a contact. Never report injected or replayed signals: tests must not use that
+  folder's `station.json`. Test listener: pskreporter.info port 14739
+- CW, 144.050 MHz +-2 kHz: core 3 finds keyed carriers (0 dB in 500 Hz) and decodes up to
+  four at once with `cw.c`, starting back at the first dot. Clean from about 8 dB, 18-33
+  WPM with 10% timing error. A transmission ends after 2.5 s of silence. A key down for
+  2 s is a carrier and is left alone. `is_morse()` in `radiolog.py` drops what noise and
+  voice make: mostly E, I, T and unknown characters. `cw.jsonl`, 10 days.
+- 3600 baud packet, 144.950 MHz: core 5 (`qpsk.c`). NinoTNC mode "3600 QPSK IL2Pc": FM, a 1650 Hz
+  tone, 1800 symbols/s, IL2P with CRC (specification draft v0.6, tarpn.net). Three receivers with
+  different treble, as transmitters may or may not raise it. Their filters are made for noise that rises
+  with frequency, as after any FM detector (`qpsk_tables_text()`), and a 5 kHz filter goes before the
+  detector. Error correction first takes the bytes as they are, then with the least sure ones as unknown
+  (`read_header()`, `read_block()`). Together, 2026-12-25: a real packet that had been missed came through in
+  29 of 30 tries with a little more noise, before in 4. Judge changes with real bursts, not only with synthetic ones.
+  Without a right CRC a packet counts only if nothing had to be repaired, and is not reported. `qpsk.jsonl`, 10 days. A receiver
+  that has it without a right CRC waits 2 blocks for the others, else a good copy is lost. The stations also
+  identify in 1200 baud AFSK: core 1 decodes that as a third channel. These are in the same list, not reported to the map.
+- Packet map: `tools/packetmap.py` sends each of these packets to the OARC network map
+  (node-api.packet.oarc.uk), by the user's choice (2026-12-25). On only with `"packetmap": true` in
+  `station.json`. It sends the callsign, stations, kind, numbers and lengths; never the text or the locator.
+  The user's own packets are left out. As for PSK Reporter: never report injected or replayed signals.
+- Text: `Transcriber` in `radiolog.py` runs `tools/transcribe.py` (Whisper small.en,
+  on this PC, one thread, idle priority, resting as long as it works) on each recording, newest first, and
+  keeps it as `.json` beside the WAV. Its own speech detector is off: it rejected
+  real FM voice. Recordings under 6 s get a hint (`HINT`) with made-up callsigns: tried on
+  real ones 2026-12-24, short calls came out right, but longer ones lost sentences, and
+  noise stayed empty. Callsigns are often wrong. Without the install there is no text.
+- Texts can be corrected on this PC only (Edit; `POST /api/text`), by the user's choice
+  2026-12-24. The first text stays in the `.json` under `first`: use such pairs, what
+  Whisper wrote and what was said, to improve recognition. Nothing is emailed.
+- Watch list: `tools/mentions.py` finds its terms (`watch.json` in the recordings folder,
+  read at the start; IRTS if there is none) in new transcripts, callsigns also spelled out.
+  The page marks them. The text, with the recording as MP3 (`tools/mp3.py`, in the Whisper
+  Python), is emailed to the user, by their choice (2026-12-24), through Gmail with an app
+  password that the user types in (`--setup`); until then it waits in `outbox.json`.
+  Address and password (DPAPI) are in `mail.json` in the recordings folder: keep both out
+  of the project, and off the page.
+- Callsigns said, written or spelled, are shown at each recording (`callsigns()` in
+  `mentions.py`). Only complete ones. A few sound-alikes seen in real transcripts
+  (`ALIKE`, `NAMES`) count inside a spelled callsign; the page draws those tags dashed.
+  Other misheard words are not guessed, except the channel's own repeater, one letter off
+  (`repeater()`), and on the RV channels India 2 is EI2 (V17: "I2M-OT" was EI2MOG, says the user).
+- Recordings: `%LOCALAPPDATA%\C6472-radio` (or `RADIO_LOG`), kept out of OneDrive
+  on purpose. Deleted after 10 days with their log lines, by the user's choice
+  (`KEEP_DAYS`, checked hourly while the dashboard runs); 1.5 MB per minute.
+- Start after a reboot: the DSP boots the factory demo from NAND; the dashboard
+  then loads the monitor over USB. NAND has not been changed. The PC also needs
+  192.168.2.101; see README for making it permanent.
+
+## Implementation and performance (2026-12-25)
+
+### Per core
+
+625 MHz each, own 608 KB of L2. Sizes in KB (1024 bytes) from the linker maps, `build/c6472_*.map`;
+"code" is our own (core 2: with ft8_lib's) + TI's run-time library. Data is nearly all sample buffers.
+The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records between cores and are not in the table.
+
+| Core | Image | Job | Code | Tables | Data | Stack, heap | L2 free | Load, live | Load, board test |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | net | Filter bank, FM, squelch, Ethernet | 33 + 8 | 8 | 494 | 8 | 41 | 57-58% | 151 of 260 cycles per sample |
+| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 41 | 2.5% | 2.7% |
+| 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
+| 3 | cwrx | CW | 14 + 12 | 3 | 301 | 16 | 237 | 2.3% | 2.4% |
+| 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
+| 5 | qpsk | 3600 baud packet | 18 + 3 | 3 | 210 | 16 | 334 | 40%, searching noise | 10.6% on clean signals |
+
+- Core 0 must keep up with every sample: 625 MHz / 2.4 MS/s = 260 cycles. The others work on blocks and may lag.
+- Largest buffers of core 0: audio ring 132 KB (`MON_RING` 208 blocks: 5.3 s with only SSB, which is always sent; less with each open channel), I/Q of the channels 85, FM history 46,
+  Ethernet 98, `netapp.c` 54, `packet.c` 51 (used on core 1).
+- No `printf` in the net image: with its heap and buffers it took 34 KB. `run_net.js` reads `g_done` instead. The
+  bench, APRS and CW programs still print; `build.py` gives them a heap of 8 KB.
+- `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
+- A recorded channel costs 4 KB and almost no time. All 34 places (`MON_CH`: 28 channels, 6 decoders) are taken. For
+  more, raise it: there is room for about 10. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
+- RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 405 KB free. DDR2 is not used: slow without cache.
+- Core 4 is short of memory, not of time. Cores 3 and 5 have the most room.
+- Compiler: cl6x 8.5.0, `-mv6400+ -O3`. Only `monitor.c` and `kernels.c` use intrinsics; the rest is plain C.
+
+### How it is built
+
+- Filter bank (`mon_run()`), every 96 samples: `fold()` weights 16 x 192 samples (3072 taps, `_dotp2`), six radix-2
+  Stockham stages and one radix-3 (`_cmpyr1`, `_avg2`; halved at each stage, no bit reversal). Output 192 steps at
+  25 kS/s, blocks of 640 = 25.6 ms. All steps are always computed, so the load does not depend on the number of channels.
+- Between cores (`share.c`, `rxlink.h`): the sender writes the record straight into the receiver's L2, check sum last;
+  the reader takes it only if the sum is right. No locks, no interrupts. Fixed addresses, kept free by the linker files.
+- FT8: spectrum -> ft8_lib finds up to 200 candidates -> `ft8fine.c`: move to 0 Hz, 25 samples per symbol, 1 to 3
+  symbols added in phase, layered min-sum LDPC in integers -> message taken out of the samples -> 3 passes in all.
+- 3600 baud: 5 kHz filter -> FM detector -> three receivers -> sync word search -> carrier and clock by symbol -> IL2P,
+  Reed-Solomon with errors, then with the least sure bytes as unknown.
+- 1200 baud: FM detector (after a 5.5 kHz filter, not for the ISS) -> two tone correlators over 13 samples -> three
+  tone balances -> clock, HDLC, CRC.
+- SSB: pitch and tuning from the spacing of the harmonics, over 6 s kept in memory. CW: `cw.c`, four decoders.
+- Integers for the signal paths (floating point only for plain sums, levels and the CW decoder), so that PC and board give the same hash or text.
+
+### Optimisations, with what they gave
+
+| Change | Before | After |
+|---|---|---|
+| FT8: phase, own LDPC, subtraction | 13 of 18 and 17 of 20 messages of WSJT-X | 16 and 18 |
+| The same, synthetic at -19 dB | 7 of 18 | 18 of 18 |
+| The same, time on the board, full band | 6.6 s of 15 | 3.3 s |
+| 3600 baud: filters for the noise, erasures, waiting for a right CRC, carrier tracking: a missed real packet with more noise | 4 of 30 | 29 of 30 |
+| The same, another real packet | 19 of 30 | 30 of 30 |
+| The same, synthetic at 4 dB | 12 of 48 | 46 of 48 |
+| Dongle gain 25 -> 36 dB: EI4FNB over the noise | 14 dB | 18 dB |
+| 1200 baud: window 10 -> 13 samples, filter before the detector | real identifications had wrong bits | decoded live |
+| No printing in the net image: free memory of core 0 | 7 KB | 41 KB |
+| Functions nobody calls left out: free memory of cores 2, 3 and 5 | 63, 229, 331 KB | 81, 237, 334 KB |
+| Page: 304 answers and gzip, each viewer | 340 kB/s | 2 kB/s |
+
+- Tried and dropped: repairing one bit of an identification by its CRC. The short tone window was the real cause.
+- Still possible: a cheaper noise search on core 5. It would save load only; nothing waits for it.
+- Judge a change with `net-board` and, for the decoders, with recordings of real signals and with plain noise.
+
+## Ethernet hardware
+
+- Sources: SPRUEF8F (EMAC/MDIO), SPRUEG3 (PSC), SPRS612G. Cite them.
+- Lower port = EMAC0, RGMII, PHY address 24 (ID 0141:0cd4, Marvell). Its power
+  is LPSC8 = MDSTAT7/MDCTL7. The demo leaves EMAC0 and the PHY set up; our
+  driver writes nothing to the PHY. Not tried with SW2 set to skip the demo.
+- A debugger reset does NOT stop the EMAC. `run_net.js` and `emac_init()` stop
+  the demo's DMA first; the USB-only programs do not.
+- MAC 00:24:BA:7A:85:E0 is the one the demo answers with.
+
+- `tests/aprs_expected.txt` - frames (hex, no FCS) Direwolf decodes from the
+  recording. The PC and DSP must also print the same `CHECK` line
+- `recordings/` (git-ignored): SigIDWiki APRS IQ, SDR# WAV, 16-bit I/Q, 39062 S/s,
+  18.8 s, tuned 145.070 MHz. FM-demodulated on the PC, Direwolf decodes 5 packets
+
+## Tools
+
+- CCS 21.1 in `D:\ti\ccs2110\ccs`. It has the EVMC6472 board files, its GEL
+  files and compiler 8.5.0 (`tools/compiler/ti-cgt-c6000_8.5.0.LTS`).
+- `debug/evmc6472.ccxml`: XDS100v1 probe (xds100serial reports TIT3OGKQ,
+  "XDS100+RS232 V1.0") with the EVMC6472 board.
+- Fallback only: `D:\Downloads\CCS7.3.0.00019_win32.zip` (compiler 8.1.4).
+- Second PC (from 2026-12-24): CCS 21.1 in `C:\ti\ccs2110\ccs`, Python 3.13 only
+  (use `py -3.13` for `py -3.9`), no C compiler for the PC tests. XDS100 serial
+  port is COM8. `build.py` and `web/server.py` find CCS on C: or D:. A Nooelec
+  NESDR SMArt v5 (RTL-SDR, serial 01582149) with a 2 m antenna is connected.
+- CCS somewhere other than `D:\ti\ccs2110\ccs`: set `CCS_ROOT` for
+  `web/server.py` and `C6X_CGT` for `build.py`. See README "Another PC".
+- On connect to core 0, `evmc6472.gel` resets the chip and sets the PLL to x25:
+  25 MHz input, 625 MHz CPU. It also sets up DDR2. Cores 1-5 only get a memory
+  map, so connect core 0 first.
+
+## Rules
+
+- Git: this folder is a clone of github.com/nolanke/Signals-Intelligence (private), inside another repository that is
+  not its own. Run git here, not in the folder above. Commit or push only when asked. `recordings/` and `build/` stay out.
+- This PC overheats: on 2026-12-24 it shut down with two test suites, cl6x and
+  Whisper running together. Run one heavy job at a time.
+- Heavy work on this PC also makes the dongle lose bytes (7 slips in 5 minutes during a
+  build and tests). Stop the dashboard for `net-test`, and start it again after.
+- Before stopping the dashboard, look at `report` in `/api/ft8`: stations waiting for PSK
+  Reporter are lost by a restart.
+- Take register addresses from TI SPRS612G (C6472 data manual) and cite it.
+  Never guess one.
+- Do not change the PLL or core voltage from the program. The safe speed depends
+  on the chip's speed grade. The board's GEL file sets the clock.
+- Do not write to NAND or the I2C EEPROM without asking. NAND holds the working
+  factory demo.
+- Write C89. Use `int32_t` and similar types, not `long`.
+- Each kernel needs an expected value from the separate Python model in
+  `build.py`, so that a wrong result fails.
+- PC tests do not check timing, the linker file, `platform_c6472.c` or the
+  `_TMS320C6X` code paths. Say so when reporting.
+
+## Board
+
+- USB debug: onboard XDS100, USB ID 0403:A6D0. Its serial port was COM21. It is
+  not known whether the DSP can use that port.
+- Power: 12 V DC at J6. Connect cables before switching on.
+- Switches: SW1 has 6, 7, 8 ON; SW3 (user) is all OFF. SW2 selects the boot:
+
+| SW2 ON | Boots | Seen on 2026-12-24 |
+|---|---|---|
+| 2, 5 | Self-test from I2C EEPROM | D1 and D2 stay lit: does not load |
+| 1, 2, 5 | Demo from NAND | D1 and D2 go off: boots |
+
+- The demo serves `http://192.168.2.100` from the lower Ethernet port. The PC
+  needs 192.168.2.101/24.
+- The HPI connector (J1) is broken at the pin 79/80 end, with bent contacts that
+  may touch. Check this first if the board starts misbehaving.
+- The fan stands upright on the yellow pad, facing the heatsink.
+
+## Status
+
+- [x] Results correct on the PC
+- [x] DSP boots from NAND (LEDs only)
+- [x] Demo web page opened in Chrome at 192.168.2.100, 2026-12-24 (MAC 00:24:BA:7A:85:E0)
+- [ ] Power supply label checked for 12 V and current rating
+- [x] Input clock is 25 MHz (`CLKIN1FREQ` in TI's `evmc6472.gel`)
+- [x] CCS installed; connects over XDS100, device ID 0x3009102F, GEL sets PLLs
+- [x] Built with `cl6x` 8.5.0
+- [x] Run on the board, core 0, 2026-12-24: ALL PASS, `g_done` = 1. PLL x25
+- [ ] CPU clock confirmed. The PC timed the check at 23.3 s = 600 MHz, against
+  625 MHz expected. The 4% gap may be debugger delay; time it with a stopwatch
+- [x] Built and run from the second PC, 2026-12-24: ALL PASS, PC-timed 605 MHz
+- [x] APRS receiver on the board, core 0, 2026-12-24: 5 of 5 Direwolf frames,
+  CHECK audio 7a16e8aa soft 60ad530a (same as PC). 145.5 cycles per input
+  sample, 70.2 of it reading uncached DDR2: 110 times real time
+- [x] CW decoder on the board, core 0, 2026-12-24: same texts as the PC.
+  85.1 cycles per sample at 12 kHz, 45.5 of it reading DDR2
+- [x] Old test web page (since replaced), 2026-12-24: all three tests ran on the
+  board from it and pass; page checked in Edge at 1280 px and 375 px, light
+  and dark
+- [x] Own Ethernet driver on the board, 2026-12-24: ARP, ping, UDP. Recording
+  over UDP in 0.67 s: 5 of 5 frames, same CHECK as USB, 125 cycles per sample;
+  synthetic RTL-SDR packet decoded, down-converter equal to the Python model
+- [x] Live RTL-SDR samples to the DSP, 20 s at 1.25 MS/s: none lost, 4.7% load
+- [x] APRS decoder on core 1, synthetic packets through core 0, 2026-12-24
+- [x] A live APRS packet decoded off the air, 2026-12-24: EI2LLP on 144.800
+- [ ] A packet from the ISS on 145.825
+- [x] 3600 baud packet on 144.950: a real burst, EI4FNB, saved off the air and decoded by the PC
+  build, 2026-12-25
+- [x] The same decoder on core 5 of the board, 2026-12-25: 15 of 15 synthetic packets, as on the PC
+- [x] A 3600 baud packet decoded live by the board, 2026-12-25 01:04: EI4FNB-7, but its CRC was not seen as right
+- [x] A real 1200 baud identification of EI4FNB, saved off the air, decoded by the PC build, 2026-12-25
+- [x] The same live, 2026-12-25 01:24
+- [x] A packet taken by the OARC map, 2026-12-25 01:54: EI4FNB-7
+- [x] FT8 with phase and subtraction on the board, 2026-12-25: the same messages as on the PC
+- [ ] The same off the air
+- [x] Monitor on the board: test signals sorted correctly (voice kept; CW, tone and
+  plain carrier dropped), 2026-12-24
+- [x] Live on 2 m from the dashboard, 2026-12-24: transmissions on V17 recorded,
+  27% of core 0, no packets lost
+- [ ] Monitor started by itself after a real restart of the PC
+- [x] EI2SBR CW identification, recorded off the air 2026-12-24, is dropped when
+  replayed through the filter; voice recordings of that day are unchanged
+- [ ] The same seen live
+- [x] 24-hour waterfall under the band chart, and selecting a frequency in either, 2026-12-24
+- [x] Export: 164 real recordings, all check sums right, 2026-12-24
+- [x] Active-frequency list, band chart and transcripts live, 2026-12-24
+- [ ] Web page served by the board itself (needs TCP/HTTP)
+- [ ] CW decoder tried on a real recording
+- [x] USB demodulator on the board, synthetic voice, 2026-12-24
+- [x] 2.4 MS/s live, 2026-12-24: 8 minutes, none lost, no false slip corrections
+- [x] FT8 on core 2 of the board, 2026-12-24: same messages as the PC; and three through
+  the whole chain from synthetic 2.4 MS/s samples (0, -10 and -17 dB)
+- [x] FT8 decoded off the air, 2026-12-24: GW4VXE, G4UJS and others
+- [x] PSK Reporter packet read correctly by its test listener, 2026-12-24
+- [x] A real report shown on the PSK Reporter map, 2026-12-24: G4UJS
+- [x] ISS packets with the largest Doppler decoded on the board, synthetic, 2026-12-24
+- [x] Page reached from the home network and, by its public address, over the internet
+  route from this PC, 2026-12-24
+- [x] Page opened from an external location, 2026-12-24, says the user
+- [ ] A watch list email received
+- [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
+  through the whole chain
+- [ ] CW on 144.050 decoded off the air
+- [x] SSB tuning on core 4 of the board, 2026-12-24: synthetic voice at -1000, -370, 0, +640
+  and +1000 Hz, 6 to 20 dB, tuned exactly, same audio as the PC; runs live, none lost or late
+- [x] PC load and watch list hits on the page, live, 2026-12-24
+- [ ] A real SSB contact on 144.300 recorded
+
+CW sweep, 10 seeds, 2026-12-24: case 1 (25 WPM, 15 dB) 10/10 exact; case 2
+(30 WPM, 10 dB, 50% fading) 5/10, CER 2.4%; case 3 (15 WPM, 10 dB, 15% jitter,
+tone 760 Hz) 8/10, CER 1.9%; case 4 (6 dB, 60% fading) CER 48%.
+
+Best cycles on 2026-12-24: dot C 543, dot SIMD 542, FIR 4998, FFT 101963,
+matrix 21163, copy 15630, CRC 17441.
+
+Monitor, 2026-12-24: board and PC audio hash equal (62f88d95, SSB 667bf1cd); 154 cycles per
+sample with 8 signals, 260 available at 2.4 MS/s. Nearly all of it is the filter
+bank, so fewer channels do not lower the load. Lower sideband down 35 dB.
+The activity list takes 17 of the cycles.
+
+Tick an item only when it has been seen to work, not before.

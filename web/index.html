@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signals Intelligence - 2m band</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 48 48%22%3E%3Crect width=%2248%22 height=%2248%22 rx=%2211%22 fill=%22%2314509e%22/%3E%3Cpath d=%22M8 40v-5M16 40v-9M24 40V22M32 40v-7M40 40v-4%22 stroke=%22%23fff%22 stroke-width=%224.5%22 stroke-linecap=%22round%22/%3E%3Ccircle cx=%2224%22 cy=%2221%22 r=%223.4%22 fill=%22%23ffd23f%22/%3E%3Cpath d=%22M17.6 17.2a7.6 7.6 0 0 1 12.8 0M12.6 13a14 14 0 0 1 22.8 0%22 fill=%22none%22 stroke=%22%23ffd23f%22 stroke-width=%223%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<style>
+:root { color-scheme: light; --page: #f6f7f8; --surface: #fff; --ink: #191919; --ink-2: #5f6468; --line: #e3e5e8;
+  --axis: #b9bdc2; --level: #257de0; --good: #0a8f20; --good-bg: #e8f7ea; --bad: #c22f30; --accent: #1f6fcb; --w-off: #eef0f2; --w-sel: rgba(31,111,203,.16); }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page: #0d0e10; --surface: #191b1e; --ink: #ededed;
+  --ink-2: #a0a5ab; --line: #2d3035; --axis: #4b5057; --level: #4b9cf0; --good: #5bcf6d; --good-bg: #15301a; --bad: #f07070; --accent: #2c7bd8; --w-off: #24272b; --w-sel: rgba(110,170,240,.2); } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+header, main { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; padding-top: 18px; padding-bottom: 14px; }
+h1 { font-size: 22px; margin: 0; display: flex; align-items: center; gap: 10px; } .logo { width: 38px; height: 38px; flex: none; } #load { display: flex; gap: 5px; align-items: flex-end; margin-left: auto; color: var(--ink-2); font-size: 11px; line-height: 1; } #load small { align-self: center; margin-right: 4px; font-size: 12px; }
+#load div { width: 17px; text-align: center; } #load span { display: flex; align-items: flex-end; height: 28px; margin-bottom: 3px; border-radius: 3px; background: var(--line); overflow: hidden; } #load i { width: 100%; background: var(--level); border-radius: 3px 3px 0 0; }
+#load div { min-width: 17px; width: auto; } #load .high { color: var(--bad); font-weight: 600; } #load .high i { background: var(--bad); } #load .idle span { background: none; border: 1px dashed var(--axis); } #load:empty { display: none !important; } h2 { font-size: 16px; margin: 0; }
+#state { flex: 1 1 260px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+#state.on { color: var(--good); } #state.bad { color: var(--bad); }
+label { color: var(--ink-2); font-size: 14px; }
+button, input, select { font: inherit; }
+input[type=number], input[type=date], select { padding: 6px 8px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: var(--ink); }
+input[type=number] { width: 68px; }
+button { cursor: pointer; } #only, #all, #every, #export, #xc, #quiet, .more button { background: var(--surface); color: var(--ink); border: 1px solid var(--axis); border-radius: 6px; padding: 5px 11px; }
+.main { font-weight: 600; padding: 8px 16px; border: 0; border-radius: 7px; background: var(--accent); color: #fff; }
+.main:disabled { opacity: .5; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi, section { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.kpi { padding: 12px 16px; } .kpi b { display: block; font-size: 24px; } .kpi span { color: var(--ink-2); font-size: 13px; }
+section { padding: 14px 16px; margin-bottom: 16px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 12px; } .bar h2 { margin-right: auto; }
+#chans { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.chan { text-align: left; background: none; color: inherit; border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; font-size: 12px; line-height: 1.35; }
+.chan:hover { border-color: var(--axis); } .chan b { font-size: 14px; } .chan i { float: right; font-style: normal; color: var(--ink-2); }
+.chan small { display: block; font-size: 12px; color: var(--ink-2); }
+.chan.on { background: var(--good-bg); border-color: var(--good); } .chan.on i { color: var(--good); font-weight: 600; }
+.chan[aria-pressed=true] { outline: 2px solid var(--accent); }
+.scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 960px; }
+th { text-align: left; color: var(--ink-2); font-size: 13px; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--axis); }
+td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); } .num { text-align: right; }
+td small { color: var(--ink-2); } tr.playing td { background: var(--good-bg); }
+.play { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font-size: 13px; vertical-align: middle; }
+.key { color: var(--ink-2); font-size: 13px; } .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+#band { min-width: 960px; height: 232px; } #band svg { display: block; } #band text { fill: var(--ink-2); font-size: 12px; } #band .lab { fill: var(--ink); font-size: 11px; }
+#band .grid { stroke: var(--line); } #band .stem { stroke: var(--line); } #band .hit { fill: transparent; cursor: pointer; } #band .hit:hover { fill: var(--ink); fill-opacity: .09; } #band .ch { cursor: pointer; }
+#tip { position: fixed; z-index: 2; pointer-events: none; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); font-size: 13px; }
+#bandbox + h3 { font-size: 14px; margin: 8px 0 0; } .hours { margin-top: 8px; } .hours .key { margin: 0 4px; } .hours button { background: var(--surface); color: var(--ink); border: 1px solid var(--axis); padding: 2px 10px; font-size: 13px; } .hours button + button { border-left: 0; } .hours button:first-child { border-radius: 6px 0 0 6px; } .hours button:last-child { border-radius: 0 6px 6px 0; } .hours button[aria-pressed=true] { background: var(--accent); color: #fff; border-color: var(--accent); }
+#bandbox + h3 .key { font-weight: 400; margin-left: 14px; } .key .ramp { width: 60px; background: linear-gradient(90deg, #2446d8, #00a4cc, #2fae4e, #f4c414, #de1f1a); } .key .off { background: var(--w-off); border: 1px solid var(--line); }
+#water { display: block; min-width: 960px; height: 300px; cursor: pointer; } #picked button { font-size: 13px; padding: 2px 9px; margin-left: 8px; background: none; color: var(--ink); border: 1px solid var(--axis); border-radius: 6px; } #act tr.sel td { box-shadow: inset 0 0 0 99px var(--w-sel); }
+dialog { border: 1px solid var(--axis); border-radius: 10px; background: var(--surface); color: var(--ink); width: min(440px, calc(100vw - 32px)); padding: 18px; } dialog::backdrop { background: rgba(0,0,0,.4); }
+dialog form { display: grid; gap: 11px; } dialog p { margin: 0; } dialog label { display: grid; gap: 4px; } dialog input, dialog select { padding: 7px 8px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: var(--ink); width: 100%; } dialog form > div { display: flex; justify-content: flex-end; gap: 10px; }
+.act { min-width: 720px; } .tall { max-height: 420px; overflow-y: auto; } .info { overflow-wrap: anywhere; } .act tr.now td { background: var(--good-bg); }
+.said { max-width: 420px; max-height: 96px; overflow-y: auto; margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--ink-2); } .said span { cursor: pointer; border-radius: 3px; }
+.said span:hover { text-decoration: underline; } .said .hit { background: #ffe07a; color: #1a1a1a; font-weight: 600; padding: 0 2px; } .tag { background: #ffe07a; color: #1a1a1a; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; }
+.edit, .fix button { font-size: 12px; min-height: 0; padding: 1px 8px; background: none; color: var(--ink-2); border: 1px solid var(--axis); border-radius: 6px; } .said .edit { float: right; position: sticky; top: 0; margin: 0 0 2px 8px; background: var(--surface); } .fix textarea { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 6px 0; font: inherit; font-size: 13px; } .was { font-style: italic; }
+.rec tr[hidden], .rec thead[hidden] { display: none !important; }
+.grp button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; width: 100%; padding: 9px 4px; background: none; border: 0; color: var(--ink); text-align: left; border-radius: 6px; }
+.grp button:hover:enabled { background: var(--page); } .grp button:disabled { cursor: default; } .grp b { font-size: 15px; min-width: 52px; } .grp small, .grp span { color: var(--ink-2); } .grp .sum { margin-left: auto; font-size: 13px; } .grp .tag { color: #1a1a1a; }
+.grp i { width: 0; height: 0; align-self: center; border: 5px solid transparent; border-left-color: var(--ink-2); border-right: 0; } .grp [aria-expanded=true] i { transform: rotate(90deg); } .grp button:disabled i { display: none; }
+h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .sum { font-weight: 400; } .fold { margin-top: 10px; } #note:empty { display: none; }
+.grp.now b::after { content: " \25B6"; color: var(--good); } .rec .grp td { padding: 0; }
+.calls { margin-top: 5px; max-width: 300px; } .calls button { font-size: 12px; line-height: 1.5; min-height: 0; margin: 0 2px 4px 0; padding: 0 7px; background: none; color: var(--ink); border: 1px solid var(--axis); border-radius: 9px; } .calls .alike { border-style: dashed; } .calls button:hover { border-color: var(--accent); }
+.said .hot { background: var(--accent); color: #fff; }
+.wave { position: relative; } .cap { position: absolute; left: 50%; bottom: 1px; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  padding: 1px 8px; border-radius: 5px; background: rgba(0,0,0,.78); color: #fff; font-size: 13px; } .cap:empty { display: none; }
+.save { display: inline-block; padding: 5px 11px; border: 1px solid var(--axis); border-radius: 6px; color: inherit; text-decoration: none; font-size: 13px; }
+.save:hover { border-color: var(--accent); }
+.wave { display: inline-block; vertical-align: middle; width: 330px; height: 40px; margin-left: 8px; cursor: pointer; color: var(--level); }
+.wave svg { width: 100%; height: 100%; display: block; } .wave .rest { opacity: .38; }
+.pass { white-space: nowrap; } .pass.now { color: var(--good); }
+.note { color: var(--ink-2); font-size: 13px; margin: 10px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .wide { display: none; }
+  header, main { padding-left: 12px; padding-right: 12px; } section { padding: 12px; }
+  .kpis { grid-template-columns: repeat(3, 1fr); gap: 8px; } .kpi { padding: 10px 12px; } .kpi b { font-size: 20px; overflow-wrap: anywhere; }
+  #chans { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; } .chan { padding: 7px; } .chan > i:empty { display: none; }
+  #state { flex-basis: 100%; order: 3; } input:not([type=checkbox]), button { min-height: 40px; } input[type=checkbox] { width: 20px; height: 20px; vertical-align: middle; }
+  /* each recording becomes a card: channel and download, then the figures, then the sound */
+  .rec, .rec tbody { display: block; min-width: 0; } .rec thead { display: none; }
+  .rec tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .rec tr.playing { background: var(--good-bg); } .rec td { border: 0; padding: 0; text-align: left; color: var(--ink-2); font-size: 13px; }
+  .rec td:nth-child(2) { order: 1; flex: 1 1 60%; color: var(--ink); font-size: 15px; } .rec td:nth-child(7) { order: 2; }
+  .rec td:nth-child(1) { order: 3; } .rec td:nth-child(3) { order: 4; } .rec td:nth-child(4) { order: 5; } .rec td:nth-child(5) { order: 6; }
+  .rec td:nth-child(6) { order: 7; flex: 1 1 100%; margin-top: 6px; } .rec td[colspan] { order: 0; flex: 1 1 100%; }
+  .rec tr.grp { padding: 0; } .grp small, .grp .sum { margin-left: 15px; flex: 1 1 100%; }
+  .rec .play { width: 44px; height: 44px; } .rec .wave { width: calc(100% - 54px); height: 44px; } .rec .said { max-width: none; font-size: 14px; }
+  .save { padding: 10px 14px; }
+  .act { min-width: 0; font-size: 13px; } .act th, .act td { padding-right: 8px; } .freq th:nth-child(4), .freq td:nth-child(4), .freq th:nth-child(7), .freq td:nth-child(7),
+  .pkt th:nth-child(3), .pkt td:nth-child(3), .ft8 th:nth-child(6), .ft8 td:nth-child(6), .ft8 th:nth-child(7), .ft8 td:nth-child(7), .ft8 th:nth-child(3), .ft8 td:nth-child(3),
+  .cw th:nth-child(3), .cw td:nth-child(3), .cw th:nth-child(5), .cw td:nth-child(5) { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#14509e"/><path d="M8 40v-5M16 40v-9M24 40V22M32 40v-7M40 40v-4" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><circle cx="24" cy="21" r="3.4" fill="#ffd23f"/><path d="M17.6 17.2a7.6 7.6 0 0 1 12.8 0M12.6 13a14 14 0 0 1 22.8 0" fill="none" stroke="#ffd23f" stroke-width="3" stroke-linecap="round"/></svg><span>Signals Intelligence - 2m<span class="wide">&nbsp;band</span></span></h1>
+  <audio id="player" preload="none"></audio>
+  <div id="state" role="status">Connecting…</div>
+  <label>Gain <input id="gain" type="number" min="0" max="50" value="36"> dB</label>
+  <button id="go" class="main" disabled>Start</button>
+  <div id="load" role="img"></div>
+</header>
+<main>
+  <div class="kpis" id="kpis"></div>
+  <section>
+    <div class="bar"><h2>Band</h2><span class="key"><i style="background:var(--level)"></i>Recorded or decoded</span>
+      <span class="key"><i style="background:var(--axis)"></i>Not recorded</span><span class="key"><i style="background:var(--good)"></i>Signal now</span></div>
+    <div class="scroll" id="bandbox"><div id="band"></div>
+      <canvas id="water" role="img" aria-label="When each frequency was active in the last hours, newest at the top. The lists below give the same in text."></canvas></div>
+    <h3><span id="lasth">Last 24 hours</span> <span class="key">−70 dB <i class="ramp" style="margin:0 2px"></i> −10 dB, strongest in 10 minutes</span> <span class="key"><i class="off"></i>Only the recordings are known</span></h3>
+    <div class="hours"><span class="key">Show the last</span> <span role="group" aria-label="Hours shown"><button data-hours="6">6</button><button data-hours="12">12</button><button data-hours="24">24</button></span> <span class="key">hours</span></div>
+    <p class="note" id="picked" aria-live="polite" hidden></p>
+    <div id="tip" hidden></div>
+  </section>
+  <section>
+    <div class="bar"><h2>Channels</h2><button id="quiet" hidden></button></div>
+    <div id="chans"></div>
+  </section>
+  <section>
+    <div class="bar"><h2 id="title">Recordings</h2>
+      <label><input type="checkbox" id="auto"> Play new ones as they arrive</label>
+      <label>Day <input type="date" id="day"></label>
+      <button id="export" hidden>Export…</button>
+      <button id="only" aria-pressed="false" hidden></button>
+      <button id="every" hidden></button>
+      <button id="all" hidden>Show all channels</button></div>
+    <div class="scroll"><table class="rec"><thead><tr><th>Time</th><th>Channel</th><th class="num">MHz</th><th class="num">Length</th>
+      <th class="num">Level</th><th>Listen</th><th>Save</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <p class="note" id="note" role="alert"></p>
+  </section>
+  <section id="ft8">
+    <h2 class="grp"><button data-fold="ft8" aria-expanded="false" aria-controls="ft8box"><i></i>FT8 on 144.174 MHz <span class="sum" id="ft8sum"></span></button></h2>
+    <div class="fold" id="ft8box" hidden><p class="note" id="ft8note" style="margin:0 0 10px"></p>
+    <div class="scroll tall"><table class="act ft8"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Locator</th><th class="num">Strength</th>
+      <th class="num">Tone</th><th class="num">Late by</th><th>Message</th></tr></thead><tbody id="ft8rows"></tbody></table></div></div>
+  </section>
+  <section id="cw">
+    <h2 class="grp"><button data-fold="cw" aria-expanded="false" aria-controls="cwbox"><i></i>CW on 144.050 MHz <span class="sum" id="cwsum"></span></button></h2>
+    <div class="fold" id="cwbox" hidden><div class="scroll tall"><table class="act cw"><thead><tr><th>Time</th><th class="num">MHz</th><th class="num">Speed</th><th class="num">Strength</th>
+      <th class="num">Length</th><th>Text</th></tr></thead><tbody id="cwrows"></tbody></table></div></div>
+  </section>
+  <section id="packet">
+    <h2 class="grp"><button data-fold="packet" aria-expanded="false" aria-controls="packetbox"><i></i>Packet Radio on 144.950 MHz <span class="sum" id="packetsum"></span></button></h2>
+    <div class="fold" id="packetbox" hidden><p class="note" id="packetnote" style="margin:0 0 10px"></p>
+    <div class="scroll tall"><table class="act pkt"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Kind</th><th>Content</th></tr></thead><tbody id="packetrows"></tbody></table></div></div>
+  </section>
+  <section id="aprs">
+    <h2 class="grp"><button data-fold="aprs" aria-expanded="false" aria-controls="aprsbox"><i></i>APRS packets on 144.800 MHz and from the ISS on 145.825 MHz <span class="sum" id="aprssum"></span></button></h2>
+    <div class="fold" id="aprsbox" hidden><p class="note" id="passes" style="margin:0 0 10px" hidden></p>
+    <div class="scroll tall"><table class="act pkt"><thead><tr><th>Time</th><th>From</th><th>To and path</th><th>Heard on</th><th>Content</th></tr></thead><tbody id="pkts"></tbody></table></div></div>
+  </section>
+  <section>
+    <h2 class="grp"><button data-fold="act" aria-expanded="false" aria-controls="actbox"><i></i>Active frequencies <span class="sum" id="actsum"></span></button></h2>
+    <div class="fold" id="actbox" hidden><div class="scroll"><table class="act freq"><thead><tr><th>MHz</th><th>Channel</th><th>Last heard</th><th>First heard</th>
+      <th class="num">Times</th><th class="num">Total on air</th><th class="num">Strongest</th></tr></thead><tbody id="act"></tbody></table></div>
+    <p class="note" id="actnote"></p></div>
+  </section>
+</main>
+<dialog id="xd"><form method="dialog"><h2>Export for evidence or a report</h2>
+  <p class="note">A ZIP file with a report to read or print, the recordings, tables for a spreadsheet, and a check sum of every file. Recordings are deleted here after 10 days; the export is yours to keep.</p>
+  <label>From <input type="datetime-local" id="xf" required></label><label>To <input type="datetime-local" id="xt" required></label>
+  <label>Channel <select id="xn"></select></label><label>Reference, printed on the report <input type="text" id="xr" maxlength="200" placeholder="Optional"></label>
+  <p id="xs" role="status"></p><div><button id="xc" value="">Close</button> <button id="xg" class="main" value="go">Download</button></div></form></dialog>
+<script>
+"use strict";
+var $ = function (id) { return document.getElementById(id); };
+var want = "", day = "", newest = null, timer = null, state = "off", queue = [], current = null, player = $("player"), gainSet = false, turn = 0, first = false, onAir = false, mine = false, only = false, mentioned = 0;
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+function fmt(n, d) { return Number(n || 0).toLocaleString("en-IE", {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}); }
+var kept = {};                                             /* what has not changed is not sent again */
+function get(url) {
+  var name = url.split("?")[0], k = kept[name] && kept[name].url === url ? kept[name] : null;
+  return fetch(url, {cache: "no-store", headers: k ? {"If-None-Match": k.tag} : {}}).then(function (r) {
+    if (r.status === 401) location.reload();
+    if (r.status === 304 && k) return k.data;
+    return r.json().then(function (d) { if (r.ok) kept[name] = {url: url, tag: r.headers.get("ETag"), data: d}; return d; });
+  });
+}
+function span(s) { var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? h + " h " + m + " min" : m ? m + " min" : fmt(s) + " s"; }
+
+/* SSB stations are off the channel; the DSP finds out by how much. */
+function tuned(e) {
+  if (!e.tuned) return "";
+  return '<br><small title="Tuned by the DSP from the pitch of the voice' + (e.tuned_sure ? "" : ". Not certain") + '">' + e.tuned.map(function (v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + " Hz"; }).join(" and ") + (e.tuned_sure ? "" : " ?") + '</small>';
+}
+/* The outline is drawn twice; the bright copy is cut off at the playing position. */
+function wave(e) {
+  var w = e.wave || [], d = w.map(function (v, i) { var h = Math.max(0.6, v / 99 * 19); return "M" + (i + .5) + " " + (20 - h).toFixed(1) + "V" + (20 + h).toFixed(1); }).join("");
+  var p = '<path d="' + d + '" stroke="currentColor" stroke-width=".7"/>';
+  return '<span class="wave" title="Click to play from here"><svg viewBox="0 0 ' + Math.max(1, w.length) + ' 40" preserveAspectRatio="none" aria-hidden="true"><g class="rest">' + p +
+    '</g><g class="done" style="clip-path:inset(0 100% 0 0)">' + p + '</g></svg><span class="cap"></span></span>';
+}
+function row(e) {
+  return '<tr data-id="' + esc(e.id) + '" data-g="' + esc(e.channel) + '" data-s="' + e.seconds + '"><td>' + esc(e.time) + '</td><td><b>' + esc(e.channel) + '</b></td><td class="num">' + fmt(e.mhz, 4) + tuned(e) +
+    '</td><td class="num">' + fmt(e.seconds, 1) + ' s</td><td class="num">' + fmt(e.db, 1) + ' dB</td><td><button class="play" aria-label="Play ' + esc(e.channel + " " + e.time) + '">&#9654;</button>' +
+    wave(e) + '<div class="said"></div></td><td><a class="save" href="/api/audio?id=' + encodeURIComponent(e.id) + '" download="' + esc(e.id) + '.wav" aria-label="Download ' + esc(e.channel + " " + e.time) + '">Download</a></td></tr>';
+}
+/* The recordings are grouped by channel, the one with the newest first. A group is closed until
+   it is clicked; which ones are open is remembered in this browser. */
+var opened = {}, sets = [];
+try { opened = JSON.parse(localStorage.getItem("opened")) || {}; } catch (e) { }
+function isOpen(name) { return !!want || only || !!opened[name]; }
+function grouped(log) {
+  return sets.map(function (g) {
+    var mineOf = log.filter(function (e) { return e.channel === g.name; });
+    return '<tr class="grp" data-g="' + esc(g.name) + '"><td colspan="7"><button><i></i><b>' + esc(g.name) + '</b> <span>' + fmt(g.mhz, 4) + ' MHz</span> <small>' + esc(g.place) +
+      '</small><span class="sum"></span></button></td></tr>' + mineOf.map(row).join("") + '<tr class="more" data-g="' + esc(g.name) + '" data-n="' + mineOf.length + '"><td colspan="7"><button></button></td></tr>'; }).join("");
+}
+function groups() {                                         /* counts, and what is open */
+  var is = [].map.call(document.querySelectorAll("#rows .grp"), function (h) { return h.dataset.g; }).join();
+  if (is && is !== sets.map(function (g) { return g.name; }).join() && !document.querySelector("#rows .fix"))       /* not while a text is corrected */
+    sets.forEach(function (g) { document.querySelectorAll('#rows [data-g="' + CSS.escape(g.name) + '"]').forEach(function (r) { $("rows").appendChild(r); }); });
+  var any = false, d = new Date(), today = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+  sets.forEach(function (g) {
+    var o = isOpen(g.name), q = '#rows [data-g="' + CSS.escape(g.name) + '"]', h = document.querySelector(q + ".grp"), m = document.querySelector(q + ".more");
+    if (!h) return;
+    any = any || o;
+    var b = h.querySelector("button"), t = (g.mentions ? '<span class="tag">Watch list: ' + fmt(g.mentions) + '</span> ' : "") + fmt(g.found) + (g.found === 1 ? " recording" : " recordings") +
+      ", last " + (g.last.slice(0, 10) === today ? g.last.slice(11, 16) : g.last.slice(0, 16));
+    if (b.dataset.t !== t) { b.dataset.t = t; b.querySelector(".sum").innerHTML = t; }
+    b.setAttribute("aria-expanded", o); b.disabled = !!want || only;
+    document.querySelectorAll(q + "[data-id]").forEach(function (r) { r.hidden = !o; });
+    var shown = document.querySelectorAll(q + "[data-id]").length;
+    m.hidden = !o || !!want || only || g.found <= shown;
+    if (!m.hidden) m.querySelector("button").textContent = "Show all " + fmt(g.found) + " on " + g.name;
+  });
+  document.querySelector(".rec thead").hidden = !any && sets.length > 0;
+  $("every").hidden = !!want || only || sets.length < 2;
+  $("every").textContent = sets.every(function (g) { return opened[g.name]; }) ? "Close all" : "Open all";
+}
+function remember() { try { localStorage.setItem("opened", JSON.stringify(opened)); } catch (e) { } groups(); }
+/* Transcripts arrive after the recording, so they are filled in later. */
+function said(log, on) {
+  log.forEach(function (e) {
+    var r = document.querySelector('#rows tr[data-id="' + CSS.escape(e.id) + '"]'), s = r && r.querySelector(".said");
+    var kind = !on ? "none" : !e.said ? "wait" : e.said.failed ? "fail" : "ok";
+    var key = kind + (e.said && e.said.edited || "") + mine;
+    if (!s || s.dataset.k === key) return;
+    s.dataset.k = key;
+    r.querySelectorAll(".tag, .calls").forEach(function (x) { x.remove(); });
+    var names = kind === "ok" ? Object.keys(e.said.hits) : [], hit = [].concat.apply([], names.map(function (n) { return e.said.hits[n]; }));
+    s.innerHTML = kind === "none" ? "" : kind === "wait" ? "Transcribing…" : kind === "fail" ? "Could not be transcribed." : !e.said.words.length ? "No words recognised." :
+      e.said.words.map(function (w, i) { return '<span' + (hit.indexOf(i) < 0 ? "" : ' class="hit"') + ' data-a="' + w[0] + '" data-b="' + w[1] + '">' + esc(w[2]) + '</span>'; }).join(" ");
+    if (kind === "ok" && e.said.edited) s.insertAdjacentHTML("beforeend", ' <small class="was">(corrected)</small>');
+    if (kind === "ok" && mine) s.insertAdjacentHTML("afterbegin", '<button class="edit">Edit</button>');
+    r.cells[1].insertAdjacentHTML("beforeend", names.map(function (n) { return ' <span class="tag">' + esc(n) + '</span>'; }).join("") +
+      (kind === "ok" && e.said.calls.length ? '<div class="calls">' + e.said.calls.map(function (c) { return '<button' + (c[3] ? "" : ' class="alike"') + ' data-at="' + c[1] + '" title="Play from here' + (c[2] !== c[0] ? esc(". Transcribed as " + c[2]) : "") + '">' + esc(c[0]) + '</button>'; }).join(" ") + '</div>' : ""));
+  });
+}
+/* Correct a text, only on the PC with the dongle. The first text is kept. */
+function edit(r) {
+  if (r.querySelector(".fix")) return;
+  var s = r.querySelector(".said"), f = document.createElement("div"), id = r.dataset.id;
+  f.className = "fix";
+  f.innerHTML = '<textarea rows="4" aria-label="Corrected text"></textarea><button class="save1">Save</button> <button class="no">Cancel</button>' +
+    (s.querySelector(".was") ? ' <button class="old">Back to the first text</button>' : "") + ' <span role="alert"></span>';
+  var t = f.querySelector("textarea"), send = function (text) {
+    fetch("/api/text", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: id, text: text})})
+      .then(function (a) { return a.json(); }).then(function (a) { if (a.error) f.querySelector("span").textContent = a.error; else { f.remove(); s.hidden = false; poll(); } })
+      .catch(function () { f.querySelector("span").textContent = "Not saved: cannot reach the server."; }); };
+  t.value = [].map.call(s.querySelectorAll("span[data-a]"), function (w) { return w.textContent; }).join(" ").replace(/ -(?=\S)/g, "-");
+  f.querySelector(".save1").onclick = function () { send(t.value); };
+  f.querySelector(".no").onclick = function () { f.remove(); s.hidden = false; };
+  if (f.querySelector(".old")) f.querySelector(".old").onclick = function () { send(null); };
+  t.onkeydown = function (e) { if (e.key === "Escape") f.querySelector(".no").click(); if (e.key === "Enter") { e.preventDefault(); send(t.value); } };
+  s.hidden = true; s.insertAdjacentElement("afterend", f); t.focus();
+}
+/* The word being spoken is marked, and its group of six is shown over the waveform. */
+function caption(r, on) {
+  var w = r.querySelectorAll(".said span"), k = -1, t = player.currentTime, i;
+  if (on) for (i = 0; i < w.length && +w[i].dataset.a <= t; i++) k = i;
+  for (i = 0; i < w.length; i++) w[i].classList.toggle("hot", i === k);
+  var g = Math.floor(k / 6) * 6;
+  r.querySelector(".cap").textContent = k < 0 || t > +w[k].dataset.b + 1.5 ? "" : Array.prototype.slice.call(w, g, g + 6).map(function (x) { return x.textContent; }).join(" ");
+}
+function place(name) { return name === "ISS" ? "aprs" : name.toLowerCase(); }        /* the list of a decoded channel */
+/* In the chart, simplex channels are named only when used: a signal now, or a recording still kept. */
+function quiet(c) { return c.simplex && !c.open && !c.last && c.name !== want; }
+/* The cards: only what was heard in the hours chosen under the waterfall, is on air now or is chosen; a button shows the rest. */
+var allch = false, cards = null;
+try { allch = localStorage.getItem("quiet") === "1"; } catch (e) { }
+function recent(t, h) { return !!t && Date.now() - new Date(t.replace(" ", "T")) < (h || 24) * 3600000; }
+function channels(all, data) {
+  cards = [all, data];
+  var d0 = new Date(), today = d0.getFullYear() + "-" + ("0" + (d0.getMonth() + 1)).slice(-2) + "-" + ("0" + d0.getDate()).slice(-2);
+  var list = all.map(function (c) { return {name: c.name, mhz: c.mhz, place: c.place, today: c.today, last: c.last, open: c.open}; }).concat(data.map(function (d) {
+    return {name: d.name, mhz: d.mhz, place: d.place, today: d.today, last: d.last, note: d.note, go: place(d.name)}; }));
+  var shown = list.filter(function (c) { return allch || c.open || recent(c.last, hours) || c.name === want; }), n = list.filter(function (c) { return !(c.open || recent(c.last, hours) || c.name === want); }).length;
+  $("quiet").hidden = !n; $("quiet").textContent = allch ? "Hide the quiet ones" : "Show " + n + " quiet"; $("quiet").setAttribute("aria-expanded", allch);
+  var html = shown.map(function (c) {
+    var last = c.last ? (c.last.slice(0, 10) === today || recent(c.last) ? c.last.slice(11, 16) : c.last.slice(5, 10)) : "";
+    return '<button class="chan' + (c.open ? " on" : "") + '" data-ch="' + esc(c.name) + '"' + (c.go ? ' data-go="' + esc(c.go) + '"' : ' aria-pressed="' + (c.name === want) + '"') + ' title="' +
+      esc(c.place + (c.last ? ". Last heard " + c.last : "") + (c.today ? ". " + c.today + " today" : "") + (c.note ? ". " + c.note : "")) + '"><i>' + (c.open ? "on air" : last) + '</i><b>' + esc(c.name) + '</b><small>' + fmt(c.mhz, 4) + '</small></button>'; }).join("") ||
+    '<p class="note" style="margin:0">Nothing heard in the last ' + hours + ' hours.</p>';
+  if ($("chans").dataset.h === html) return;
+  $("chans").dataset.h = html;
+  var f = document.activeElement && document.activeElement.dataset.ch;
+  $("chans").innerHTML = html;
+  if (f) { var b = document.querySelector('[data-ch="' + f + '"]'); if (b) b.focus(); }
+}
+/* The whole received band: one bar for each 12.5 kHz step, channels named above. */
+var steps = [], over = -1, grid = null, sel = null, seen = null, row10 = -1;        /* sel: MHz chosen in the chart */
+function band(a, chans) {
+  var n = Math.round((a.to - a.from) / a.step) + 1, L = 34, T = 78, B = 208, w = Math.max(960, $("bandbox").clientWidth), g = (w - L - 6) / n, at = {}, i;
+  var x = function (mhz) { return L + ((mhz - a.from) / a.step + .5) * g; }, y = function (db) { return B - Math.max(0, Math.min(1, (db + 80) / 70)) * (B - T); };
+  var live = {}; a.entries.forEach(function (e) { if (e.now) live[Math.round((e.mhz - a.from) / a.step)] = 1; });
+  chans.forEach(function (c) { at[Math.round((c.mhz - a.from) / a.step)] = c; });
+  var s = '<svg width="' + w + '" height="232" role="img" aria-label="Signal level across the band. The lists below give the same in text.">';
+  [-70, -50, -30, -10].forEach(function (d) { s += '<line class="grid" x1="' + L + '" x2="' + w + '" y1="' + y(d) + '" y2="' + y(d) + '"/><text x="' + (L - 6) + '" y="' + (y(d) + 4) + '" text-anchor="end">' + d + '</text>'; });
+  for (i = Math.ceil(a.from * 10 - 1e-6); i <= a.to * 10; i++) s += '<text x="' + x(i / 10) + '" y="226" text-anchor="middle">' + fmt(i / 10, 1) + '</text>';
+  var bars = "", hits = "", last = -9, low = 0; steps = [];
+  for (i = 0; i < n; i++) {
+    var c = at[i], db = a.levels[i], mhz = a.from + i * a.step, X = L + i * g, on = c ? c.open || live[i] : live[i];
+    steps.push({mhz: mhz, c: c, db: db, on: on, dc: a.levels.length && db === null});
+    if (c && !quiet(c)) {
+      low = i - last < 2 && !low ? 1 : 0; last = i;             /* neighbours are named on two levels */
+      s += '<line class="stem" x1="' + (X + g / 2) + '" x2="' + (X + g / 2) + '" y1="' + (low ? 74 : 38) + '" y2="' + B + '"/>';
+      bars += '<text class="lab" transform="translate(' + (X + g / 2 + 4) + ' ' + (low ? 72 : 36) + ') rotate(-90)">' + esc(c.name) + '</text>';
+    }
+    if (typeof db === "number") {
+      var h = Math.max(1, B - y(db)), k = Math.min(3, h);
+      bars += '<path d="M' + (X + 1) + ' ' + B + 'v' + (k - h) + 'q0 ' + -k + ' ' + k + ' ' + -k + 'h' + (g - 2 - 2 * k) + 'q' + k + ' 0 ' + k + ' ' + k + 'v' + (h - k) + 'z" fill="var(--' + (on ? "good" : c ? "level" : "axis") + ')"/>';
+    }
+    hits += '<rect class="hit' + (c ? " ch" : "") + '" data-i="' + i + '" x="' + X + '" y="0" width="' + g + '" height="' + B + '"/>';
+  }
+  var fresh = !$("band").firstChild, k0 = chosen();
+  grid = {L: L, g: g, n: n, w: w};
+  if (k0 >= 0) s += '<rect x="' + (L + k0 * g - 1) + '" y="0" width="' + (g + 2) + '" height="' + B + '" fill="var(--w-sel)"/>';
+  $("band").innerHTML = s + bars + '<line x1="' + L + '" x2="' + w + '" y1="' + B + '" y2="' + B + '" stroke="var(--axis)"/>' + hits + '</svg>';
+  if (fresh) $("bandbox").scrollLeft = Math.max(0, x(145.18) - 40);        /* on a phone: the busy part first */
+  if (seen) water();
+  about(a, k0); tip();
+}
+function chosen() {                                         /* the step that is selected, or -1 */
+  for (var i = 0; i < steps.length; i++) if (want ? steps[i].c && steps[i].c.name === want : sel !== null && Math.abs(steps[i].mhz - sel) < 0.001) return i;
+  return -1;
+}
+function about(a, i) {                                      /* what is known of the selected frequency */
+  var s = steps[i], e = s && a.entries.filter(function (e) { return Math.abs(e.mhz - s.mhz) < 0.001; })[0];
+  $("picked").hidden = !s;
+  document.querySelectorAll("#act tr").forEach(function (r) { r.classList.toggle("sel", !!s && r.cells[0].textContent === fmt(s.mhz, 4)); });
+  var t = !s ? "" : "<b>" + fmt(s.mhz, 4) + " MHz</b> " + (s.dc ? "is the dongle's own centre and cannot be used." : (s.c ? esc(s.c.place.indexOf(s.c.name) ? s.c.name + ", " + s.c.place : s.c.place) : "is not recorded") + ". " +
+    (e ? "Heard " + fmt(e.times) + (e.times === 1 ? " time, " : " times, ") + span(e.seconds) + " on air in " + a.keep + " days, last " + (e.now ? "now" : esc(e.last.slice(0, 16))) + "." : s.c && place(s.c.name) !== s.c.name.toLowerCase() || s.c && /^(APRS|FT8|CW|PACKET)$/.test(s.c.name) ? "" : "Nothing heard on it.")) +
+    (e ? '<button data-p="list">Show in the list</button>' : "") + '<button data-p="none">Clear</button>';
+  if ($("picked").dataset.t !== t) { $("picked").dataset.t = t; $("picked").innerHTML = t; }
+}
+/* 6, 12 or 24 hours, one row for 10 minutes, newest on top, the same steps across as the bars above. */
+var drawn = "", askedAt = 0, hours = 24;
+try { hours = +localStorage.getItem("hours") || 24; } catch (e) { }
+function setHours(h) {
+  hours = h === 6 || h === 12 ? h : 24; $("lasth").textContent = "Last " + hours + " hours";
+  document.querySelectorAll("[data-hours]").forEach(function (b) { b.setAttribute("aria-pressed", +b.dataset.hours === hours); });
+  if (seen) { seen.rows = seen.all.slice(0, hours * 3600 / seen.slot); if (grid) water(); }
+  if (cards) channels(cards[0], cards[1]);
+}
+setHours(hours);
+document.querySelector(".hours").onclick = function (e) {
+  var b = e.target.closest("[data-hours]"); if (!b) return;
+  setHours(+b.dataset.hours); try { localStorage.setItem("hours", hours); } catch (x) { }
+};
+function water() {
+  var css = getComputedStyle(document.documentElement), v = function (k) { return css.getPropertyValue(k).trim(); }, c = $("water"), H = 300, R = H - 12, k = R / seen.rows.length, i0 = chosen();
+  var key = [hours, seen.top, seen.n, grid.w, grid.n, i0, v("--ink"), devicePixelRatio].join(); if (key === drawn) return; drawn = key;
+  var q = devicePixelRatio || 1, z = c.getContext("2d"), hex = function (h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }, ramp = ["#2446d8", "#00a4cc", "#2fae4e", "#f4c414", "#de1f1a"].map(hex);        /* blue is weak, red is strong */
+  c.width = grid.w * q; c.height = H * q; c.style.width = grid.w + "px"; z.scale(q, q); z.clearRect(0, 0, grid.w, H);
+  z.font = "11px system-ui, sans-serif"; z.textAlign = "right"; z.textBaseline = "middle";
+  seen.rows.forEach(function (r, j) { if (!r[0]) { z.fillStyle = v("--w-off"); z.fillRect(grid.L, 6 + j * k, grid.n * grid.g, k + .5); } });
+  seen.rows.forEach(function (r, j) {                       /* a line every hour, 2 or 3 hours */
+    var d = new Date((seen.top - j * seen.slot) * 1000);
+    if (d.getMinutes() || d.getHours() % (hours / 6 === 4 ? 3 : hours / 6)) return;
+    var near = j * k < 12;                                  /* no room beside "now" */
+    z.fillStyle = v("--line"); z.fillRect(grid.L, Math.round(6 + (j + 1) * k), grid.n * grid.g, 1);
+    z.fillStyle = v("--ink-2"); if (!near) z.fillText(clock(d / 1000), grid.L - 4, 6 + (j + 1) * k);
+  });
+  z.strokeStyle = v("--axis"); z.strokeRect(grid.L - .5, 5.5, grid.n * grid.g + 1, R + 1);       /* the newest rows are as white as the page */
+  z.fillStyle = v("--ink-2"); z.fillText("now", grid.L - 4, 8);
+  if (i0 >= 0) { z.fillStyle = v("--w-sel"); z.fillRect(grid.L + i0 * grid.g - 1, 6, grid.g + 2, R); }
+  seen.rows.forEach(function (r, j) { r[1].forEach(function (e) {
+    var f = Math.max(0, Math.min(3.999, (e[1] + 70) / 15)), a = ramp[Math.floor(f)], b = ramp[Math.floor(f) + 1]; f -= Math.floor(f);
+    z.fillStyle = "rgb(" + a.map(function (p, i) { return Math.round(p + (b[i] - p) * f); }).join() + ")"; z.fillRect(grid.L + e[0] * grid.g + .5, 6 + j * k, grid.g - 1, k);
+  }); });
+}
+function getWater() {
+  if (Date.now() - askedAt < 10000) return; askedAt = Date.now();
+  get("/api/waterfall").then(function (d) { if (!d.rows) return; d.n = d.rows.reduce(function (s, r) { return s + r[1].reduce(function (t, e) { return t + 1000 + e[1] + e[2]; }, 0); }, 0); d.all = d.rows; seen = d; setHours(hours); }).catch(function () { });
+}
+function pick(i) {                                          /* a click in the chart or the waterfall */
+  var s = steps[i]; if (!s) return;
+  if (s.c && !/^(APRS|ISS|FT8|CW|PACKET)$/.test(s.c.name)) { sel = null; choose(s.c.name, !!s.on); return; }
+  if (want) { want = ""; show(); }
+  sel = sel !== null && Math.abs(sel - s.mhz) < 0.001 ? null : s.mhz; poll();
+  if (s.c && sel !== null) go(place(s.c.name));
+}
+function tip(e) {
+  if (e) { $("tip").style.left = Math.min(e.clientX + 14, innerWidth - 230) + "px"; $("tip").style.top = e.clientY + 14 + "px"; }
+  var s = steps[over]; $("tip").hidden = !s; if (!s) return;
+  $("tip").innerHTML = "<b>" + fmt(s.mhz, 4) + " MHz</b><br>" + (s.dc ? "The dongle's own centre: cannot be used" :
+    (s.c ? esc(s.c.name + ", " + s.c.place) : "Not recorded") + "<br>" + (typeof s.db === "number" ? fmt(s.db) + " dB" + (s.on ? ", signal now" : "") : "Not receiving"));
+  if (row10 < 0 || !seen || !seen.rows[row10]) return;
+  var r = seen.rows[row10], c = r[1].filter(function (e) { return e[0] === over; })[0], t = seen.top - row10 * seen.slot;
+  $("tip").innerHTML = "<b>" + fmt(s.mhz, 4) + " MHz</b>" + (s.c ? " " + esc(s.c.name) : "") + "<br>" + clock(t) + "–" + clock(t + seen.slot) + "<br>" + (c ? "Strongest " + fmt(c[1]) + " dB, " + span(Math.max(1, Math.round(c[2]))) + " on air" : r[0] ? "Nothing heard" : "No recording; not measured then");
+}
+/* Passes of the ISS: times are this browser's, elevations in degrees. */
+function clock(t) { var d = new Date(t * 1000); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+function nextPass(p) {
+  var n = p.passes[0];
+  return !n ? "" : n.start <= p.now ? "Passing until " + clock(n.end) : "Next pass " + clock(n.start) + ", " + n.max + "°";
+}
+function passes(p) {
+  $("passes").hidden = !p.on;
+  $("passes").innerHTML = p.passes.length ? "ISS passes in the next 24 hours, with the highest elevation: " + p.passes.map(function (n) {
+    return '<span class="pass' + (n.start <= p.now ? " now" : "") + '">' + clock(n.start) + "–" + clock(n.end) + " <b>" + n.max + "°</b> " + n.from + " to " + n.to + "</span>"; }).join(" · ") :
+    p.orbit && p.now - p.orbit < 14 * 86400 ? "The ISS does not rise above " + p.lowest + "° in the next 24 hours." :
+    "No ISS pass times: its orbit could not be downloaded" + (p.error ? " (" + esc(p.error) + ")" : "") + ".";
+}
+function packets(p) {
+  sum("aprs", p.entries);
+  $("pkts").innerHTML = p.entries.map(function (e) {
+    return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b></td><td><small>' + esc(e.path) + '</small></td><td>' + (e.mhz === 145.825 ? "<b>ISS</b>" : fmt(e.mhz, 3)) + '</td><td class="info">' + esc(e.info) + '</td></tr>'; }).join("") ||
+    '<tr><td colspan="5"><small>No packets decoded yet.</small></td></tr>';
+}
+function ft8(p, s) {
+  sum("ft8", p.entries);
+  if (p.furthest) $("ft8sum").textContent += " · furthest " + p.furthest.call + ", " + p.furthest.grid + ", " + fmt(p.furthest.km) + " km";
+  $("ft8rows").innerHTML = p.entries.map(function (e) {
+    return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b></td><td>' + esc(e.to) + '</td><td>' + esc(e.grid) + '</td><td class="num">' + fmt(e.snr) + ' dB</td><td class="num">' + fmt(e.hz) +
+      ' Hz</td><td class="num">' + fmt(e.dt, 1) + ' s</td><td class="info">' + esc(e.text) + '</td></tr>'; }).join("") ||
+    '<tr><td colspan="8"><small>No FT8 decoded yet.</small></td></tr>';
+  var p2 = p.report, t = s.ft8 ? fmt(s.ft8.slots) + " periods of 15 s checked since the start. " : "";
+  if (p2) t += "Reported to PSK Reporter as " + p2.callsign + " in " + p2.locator + ": " + fmt(p2.sent) + " stations" + (p2.last ? ", last at " + p2.last : "") + (p2.waiting ? ", " + p2.waiting + " waiting" : "") + (p2.error ? ". Not sent: " + p2.error : "") + ".";
+  $("ft8note").textContent = t;
+}
+function qpsk(p) {
+  sum("packet", p.entries);
+  $("packetrows").innerHTML = p.entries.map(function (e) {
+    return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b></td><td>' + esc(e.to) + '</td><td><small>' + esc(e.kind) + '</small></td><td class="info">' + esc(e.info) + '</td></tr>'; }).join("") ||
+    '<tr><td colspan="5"><small>No packets decoded yet.</small></td></tr>';
+  var r = p.report;
+  $("packetnote").textContent = "3600 baud QPSK with IL2P, and the 1200 baud identification." + (r ? " The 3600 baud packets are reported to the OARC packet map as " + r.callsign + ": " + fmt(r.sent) + (r.sent === 1 ? " packet" : " packets") + " since the start" + (r.last ? ", last at " + r.last : "") + (r.waiting ? ", " + r.waiting + " waiting" : "") + (r.error ? ". Problem: " + r.error : "") + "." : "");
+}
+function cw(p) {
+  sum("cw", p.entries);
+  $("cwrows").innerHTML = p.entries.map(function (e) {
+    return '<tr><td>' + esc(e.time) + '</td><td class="num">' + fmt(e.mhz, 4) + '</td><td class="num">' + fmt(e.wpm) + ' WPM</td><td class="num">' + fmt(e.snr) + ' dB</td><td class="num">' + fmt(e.seconds) +
+      ' s</td><td class="info">' + esc(e.text) + '</td></tr>'; }).join("") || '<tr><td colspan="6"><small>No CW decoded yet.</small></td></tr>';
+}
+/* The lists below the recordings are closed until clicked, remembered as above. */
+var folds = {};
+try { folds = JSON.parse(localStorage.getItem("folds")) || {}; } catch (e) { }
+function fold(k, o) {
+  if (o !== undefined) { folds[k] = o; try { localStorage.setItem("folds", JSON.stringify(folds)); } catch (e) { } }
+  $(k + "box").hidden = !folds[k]; document.querySelector("[data-fold=" + k + "]").setAttribute("aria-expanded", !!folds[k]);
+}
+document.querySelectorAll("[data-fold]").forEach(function (b) { fold(b.dataset.fold); b.onclick = function () { fold(b.dataset.fold, !folds[b.dataset.fold]); }; });
+function go(k) { fold(k, true); $(k).scrollIntoView({behavior: "smooth"}); }
+function sum(k, list) {                                     /* what a closed list says of itself */
+  var d = new Date(), today = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2), t = list.length && list[0].time;
+  $(k + "sum").textContent = t ? "newest " + fmt(list.length) + ", last " + (t.slice(0, 10) === today ? t.slice(11, 16) : t.slice(0, 16)) : "nothing yet";
+}
+/* A small bar for each DSP core: how much of its time is used. */
+var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW", "SSB, tuned by itself", "3600 baud packets"];
+function cores(s, c) {                                      /* c: load of the PC, null: not known yet, false: not told */
+  var v = [s.load].concat(s.loads || []), t = s.load === undefined ? [] : CORES.map(function (d, i) {
+    return "Core " + i + ", " + d + ": " + (v[i] === undefined ? "idle" : v[i] < 1 ? "under 1%" : fmt(v[i]) + "%"); });
+  var pc = c === false || c === undefined ? "" : c === null ? "PC load: not known yet" : "PC load: " + fmt(c) + "%";
+  var h = (t.length ? "<small>DSP</small>" : "") + t.map(function (d, i) {
+    return '<div title="' + esc(d) + '" class="' + (v[i] === undefined ? "idle" : v[i] > 85 ? "high" : "") + '"><span>' + (v[i] === undefined ? "" : '<i style="height:' + Math.max(1.5, Math.min(100, v[i]) * .28).toFixed(1) + 'px"></i>') + '</span>' + i + '</div>'; }).join("") +
+    (!pc ? "" : '<div style="margin-left:8px" title="' + esc(pc) + '" class="' + (c === null ? "idle" : c > 85 ? "high" : "") + '"><span>' + (c === null ? "" : '<i style="height:' + Math.max(1.5, c * .28).toFixed(1) + 'px"></i>') + '</span>' + "PC</div>");
+  if ($("load").dataset.h !== h || !$("load").firstChild) { $("load").dataset.h = h; $("load").innerHTML = h; $("load").setAttribute("aria-label", (t.length ? "DSP load. " + t.join(". ") + ". " : "") + pc); }
+}
+function activity(a) {
+  var live = a.entries.filter(function (e) { return e.now; }).length;
+  $("actsum").textContent = fmt(a.entries.length) + (a.entries.length === 1 ? " frequency" : " frequencies") + (live ? ", " + fmt(live) + " on air now" : "");
+  $("act").innerHTML = a.entries.map(function (e) {
+    return '<tr' + (e.now ? ' class="now"' : '') + '><td><b>' + fmt(e.mhz, 4) + '</b></td><td>' + (esc(e.channel) || "<small>not recorded</small>") + '</td><td>' + (e.now ? "On air now" : esc(e.last)) +
+      '</td><td>' + esc(e.first) + '</td><td class="num">' + fmt(e.times) + '</td><td class="num">' + span(e.seconds) + '</td><td class="num">' + fmt(e.db, 1) + ' dB</td></tr>'; }).join("") ||
+    '<tr><td colspan="7"><small>Nothing heard yet.</small></td></tr>';
+  $("actnote").textContent = "Signals and carriers from " + fmt(a.from, 3) + " to " + fmt(a.to, 3) + " MHz, to the nearest 12.5 kHz. A frequency that is always on air can be interference made by the dongle or the PC. Dropped after " + a.keep + " days without a signal.";
+}
+function playNext() {
+  if (player.paused && queue.length) play(queue.shift(), 0);
+}
+function mark() {                                           /* show what is playing, and how far */
+  var now = null;
+  document.querySelectorAll("#rows tr[data-id]").forEach(function (r) {
+    var me = r.dataset.id === current, on = me && !player.paused;
+    r.classList.toggle("playing", on);
+    r.querySelector(".play").innerHTML = on ? "&#10074;&#10074;" : "&#9654;";
+    r.querySelector(".done").style.clipPath = "inset(0 " + (me ? 100 - 100 * Math.min(1, player.currentTime / r.dataset.s) : 100) + "% 0 0)";
+    caption(r, me && (on || player.currentTime > 0 && !player.ended));
+    if (on) now = r.dataset.g;
+  });
+  document.querySelectorAll("#rows .grp").forEach(function (h) { h.classList.toggle("now", h.dataset.g === now); });
+}
+function play(id, at) {
+  if (current !== id) { current = id; player.src = "/api/audio?id=" + encodeURIComponent(id); }
+  if (at !== null) player.currentTime = at;
+  player.play().then(function () { $("note").textContent = ""; }).catch(function (e) {
+    if (e.name === "NotAllowedError") $("note").textContent = "The browser blocks sound until you click something on this page.";
+    else if (e.name !== "AbortError") $("note").textContent = "This recording could not be played."; });
+}
+function poll() {
+  clearTimeout(timer);
+  var t = turn;
+  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk")]).then(function (x) {
+    if (t !== turn) return;
+    var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
+    state = r.state;
+    if (!gainSet) { $("gain").value = r.gain; gainSet = true; }
+    $("state").className = r.error ? "bad" : state === "on" ? "on" : "";
+    $("state").textContent = r.error ? r.error.replace(/[.\s]*$/, ". ") + "Trying again every 30 s." :
+      {off: "Stopped", starting: "Starting. Loading the DSP can take 30 s.", on: "Listening and recording", stopping: "Stopping…"}[state];
+    $("go").textContent = state === "off" ? "Start" : "Stop"; $("go").disabled = state === "stopping"; $("gain").disabled = state !== "off";
+    $("go").hidden = $("gain").parentNode.hidden = !r.local;
+    var live = r.channels.filter(function (k) { return k.open; });
+    cores(s, r.pc);
+    $("kpis").innerHTML = [[live.length ? live.map(function (k) { return esc(k.name); }).join(", ") : "None", "signals now"], [fmt(r.today), "recordings today"]].concat(typeof r.hits === "number" ? [[fmt(r.hits), "watch list hits in 24 hours"]] : []).map(function (k) {
+        return '<div class="kpi"><b>' + k[0] + '</b><span>' + k[1] + '</span></div>'; }).join("");
+    var on = function (iss) { return {entries: x[3].entries.filter(function (e) { return (e.mhz === 145.825) === iss; })}; };
+    var lists = {APRS: on(false), ISS: on(true), FT8: x[4], CW: x[5], PACKET: x[7]}, d0 = new Date(), today = d0.getFullYear() + "-" + ("0" + (d0.getMonth() + 1)).slice(-2) + "-" + ("0" + d0.getDate()).slice(-2);
+    var data = x[2].data.map(function (d) { return {name: d[0], mhz: d[1], place: d[2], last: (lists[d[0]].entries[0] || {}).time, today: lists[d[0]].entries.filter(function (e) { return e.time.slice(0, 10) === today; }).length}; });
+    data.forEach(function (d) { if (d.name === "ISS") d.note = nextPass(x[6]); });
+    channels(r.channels, data);
+    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]);
+    $("title").textContent = "Recordings" + (want ? " on " + want : ""); $("all").hidden = !want;
+    var m = x[1].mentions, ml = x[1].mail;
+    $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);
+    if (only && m !== mentioned) newest = null;             /* a text can come long after its recording */
+    mentioned = m;
+    var ids = log.map(function (e) { return e.id; }), k = newest ? ids.indexOf(newest) : -1;
+    sets = x[1].groups;
+    var added = k > 0 ? log.slice(0, k) : [], heads = {};
+    document.querySelectorAll("#rows .grp").forEach(function (h) { heads[h.dataset.g] = h; });
+    if (k < 0 || added.some(function (e) { return !heads[e.channel]; })) $("rows").innerHTML = grouped(log) || '<tr><td colspan="7"><small>No recordings here yet.</small></td></tr>';
+    else added.reverse().forEach(function (e) { heads[e.channel].insertAdjacentHTML("afterend", row(e)); });
+    groups();
+    if (first && ids.length) { first = false; play(ids[0], 0); }          /* a card was clicked */
+    else if (k > 0 && (onAir || $("auto").checked)) { queue = queue.concat(ids.slice(0, k).reverse()); onAir = false; }
+    else if ($("auto").checked && newest === "" && ids.length) queue = queue.concat(ids.slice().reverse());
+    else if (onAir && newest === "" && ids.length) { queue.push(ids[0]); onAir = false; }
+    newest = ids[0] || "";
+    mine = r.local; $("export").hidden = !r.export || !sets.length;
+    said(log, x[1].transcripts);
+    mark();
+    playNext();
+  }).catch(function () {
+    $("state").className = "bad"; $("state").textContent = "Cannot reach the server. Is web/server.py running?";
+  }).then(function () { if (t === turn) timer = setTimeout(poll, 1000); });
+}
+function show() { turn++; newest = null; queue = []; first = onAir = false; poll(); }
+/* A click on a channel: its recordings, and the newest one is played; if it is on
+   air now, that transmission too, once it has ended. A second click ends it. */
+function choose(name, open) {
+  player.pause();
+  if (want === name) { want = ""; show(); return; }
+  want = name; show(); first = true; onAir = open;
+}
+$("go").onclick = function () {
+  this.disabled = true;
+  fetch(state === "off" ? "/api/start?gain=" + encodeURIComponent($("gain").value) : "/api/stop", {method: "POST"})
+    .then(function (r) { return r.json(); }).then(function (x) { if (x.error) alert(x.error); poll(); }).catch(poll);
+};
+$("all").onclick = function () { want = ""; show(); };
+/* Export: what is chosen is counted before it is made. */
+function xurl() { return "/api/export?from=" + encodeURIComponent($("xf").value) + "&to=" + encodeURIComponent($("xt").value) + "&channel=" + encodeURIComponent($("xn").value) + "&note=" + encodeURIComponent($("xr").value); }
+function xcount() {
+  var u = xurl(); $("xg").disabled = true; $("xs").textContent = "";
+  if (!$("xf").value || !$("xt").value) return;
+  fetch(u + "&count=1").then(function (r) { return r.json(); }).then(function (d) {
+    if (u !== xurl()) return;
+    $("xs").textContent = d.error || fmt(d.count) + (d.count === 1 ? " recording" : " recordings") + ", about " + fmt(d.mb, 1) + " MB" + ($("xn").value ? "" : ", and the FT8, CW and packets of that time");
+    $("xg").disabled = !!d.error || !d.count && !!$("xn").value;
+  }).catch(function () { $("xs").textContent = "Cannot reach the server."; });
+}
+$("export").onclick = function () {
+  var p = function (n) { return ("0" + n).slice(-2); }, d = new Date(), today = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  $("xn").innerHTML = '<option value="">All channels</option>' + sets.map(function (g) { return '<option value="' + esc(g.name) + '">' + esc(g.name + ", " + g.place) + '</option>'; }).join("");
+  $("xn").value = want; $("xf").value = (day || today) + "T00:00"; $("xt").value = day && day !== today ? day + "T23:59" : today + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+  $("xd").showModal(); xcount();
+};
+["xf", "xt", "xn"].forEach(function (k) { $(k).onchange = xcount; });
+$("xd").onclose = function () { if (this.returnValue === "go") { var a = document.createElement("a"); a.href = xurl(); a.download = ""; a.click(); } this.returnValue = ""; };
+$("only").onclick = function () { only = !only; show(); };
+$("day").onchange = function () { day = this.value; show(); };
+$("quiet").onclick = function () { allch = !allch; try { localStorage.setItem("quiet", allch ? "1" : ""); } catch (e) { } poll(); };
+$("chans").onclick = function (e) { var b = e.target.closest("[data-ch]"); if (b && b.dataset.go) go(b.dataset.go); else if (b) choose(b.dataset.ch, b.classList.contains("on")); };
+$("band").onmousemove = function (e) { var h = e.target.closest("[data-i]"); over = h ? +h.dataset.i : -1; row10 = -1; tip(e); };
+$("water").onmousemove = function (e) {
+  var b = this.getBoundingClientRect(); if (!grid || !seen) return;
+  over = Math.floor((e.clientX - b.left - grid.L) / grid.g); row10 = Math.floor((e.clientY - b.top - 6) / 288 * seen.rows.length);
+  if (over < 0 || over >= grid.n || row10 < 0 || row10 >= seen.rows.length) over = -1; tip(e);
+};
+$("water").onmouseleave = function () { over = row10 = -1; tip(); };
+$("water").onclick = function (e) { pick(Math.floor((e.clientX - this.getBoundingClientRect().left - grid.L) / grid.g)); };
+$("picked").onclick = function (e) {
+  var b = e.target.closest("[data-p]"); if (!b) return;
+  if (b.dataset.p === "list") { fold("act", true); var r = document.querySelector("#act tr.sel"); if (r) r.scrollIntoView({block: "center", behavior: "smooth"}); return; }
+  sel = null; if (want) { want = ""; show(); } else poll();
+};
+$("band").onmouseleave = function () { over = -1; tip(); };
+$("band").onclick = function (e) { var h = e.target.closest("[data-i]"); if (h) pick(+h.dataset.i); };
+$("every").onclick = function () {
+  var close = this.textContent === "Close all"; opened = {};
+  if (!close) sets.forEach(function (g) { opened[g.name] = 1; });
+  remember();
+};
+$("rows").onclick = function (e) {
+  var h = e.target.closest(".grp button"), all = e.target.closest(".more button"), name = (h || all) && e.target.closest("tr").dataset.g;
+  if (h) { if (opened[name]) delete opened[name]; else opened[name] = 1; remember(); return; }
+  if (all) { want = name; show(); $("title").scrollIntoView(); return; }
+  var r = e.target.closest("tr[data-id]"), w = e.target.closest(".wave"); if (!r) return;
+  if (e.target.closest(".edit")) { edit(r); return; }
+  if (e.target.closest(".fix")) return;
+  var word = e.target.closest(".said span"), call = e.target.closest("[data-at]");
+  if (call) { play(r.dataset.id, Math.max(0, call.dataset.at - 1)); return; }
+  if (word) play(r.dataset.id, +word.dataset.a);
+  else if (w) { var b = w.getBoundingClientRect(); play(r.dataset.id, Math.max(0, (e.clientX - b.left) / b.width * r.dataset.s)); }
+  else if (e.target.closest(".play")) { if (current === r.dataset.id && !player.paused) player.pause(); else play(r.dataset.id, player.ended ? 0 : null); }
+};
+["play", "pause", "timeupdate", "seeked"].forEach(function (n) { player.addEventListener(n, mark); });
+player.addEventListener("ended", function () { mark(); playNext(); });
+poll();
+</script>
+</body>
+</html>

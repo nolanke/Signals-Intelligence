@@ -1,0 +1,15 @@
+/* Core 4's program: SSB (ssb.c). debug/run_net.js loads it. No printf: nothing
+   is connected. g_done: 1 = running, 3 = not a C6472 or not core 4. */
+#include "rxlink.h"
+#include "platform.h"
+
+platform_info_t g_info;
+volatile uint32_t g_done;
+
+int main(void)
+{
+    if (!platform_init(&g_info) || g_info.core != 4) { g_done = 3; return 3; }
+    sb_init();
+    g_done = 1;
+    for (;;) sb_poll();
+}
