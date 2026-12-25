@@ -440,6 +440,8 @@ function packets(p) {
 }
 function ft8(p, s) {
   sum("ft8", p.entries);
+  var who = p.entries.filter(function (e) { return /[A-Z0-9]{3}/.test(e.from); })[0];        /* not one known only by its hash */
+  if (who) $("ft8sum").textContent += " · most recent " + who.from;
   if (p.furthest) $("ft8sum").textContent += " · furthest " + p.furthest.call + ", " + p.furthest.grid + ", " + fmt(p.furthest.km) + " km";
   $("ft8rows").innerHTML = p.entries.map(function (e) {
     return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b></td><td>' + esc(e.to) + '</td><td>' + esc(e.grid) + '</td><td class="num">' + fmt(e.snr) + ' dB</td><td class="num">' + fmt(e.hz) +
