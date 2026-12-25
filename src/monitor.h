@@ -8,7 +8,7 @@
 #include "kernels.h"
 #include "monitor_tables.h"
 #define MON_MAX   672           /* complex samples per call, at most */
-#define MON_CH    41            /* channels at most */
+#define MON_CH    42            /* channels at most */
 #define MON_BLK   640           /* channel samples per block: 25.6 ms */
 #define MON_AUDIO (MON_BLK / 2)
 #define MON_RING  208           /* audio blocks kept for the PC to fetch */
@@ -40,7 +40,7 @@ extern uint32_t g_mon_slip;
 extern mon_band_t g_mon_band[MON_M];                /* index: step, + 192 if negative */
 
 void mon_init(void);
-enum { MON_FM = 0, MON_USB = 1, MON_PACKET = 2, MON_FT8 = 3, MON_CW = 4, MON_QPSK = 5, MON_PICTURE = 6, MON_BETWEEN = 7 };
+enum { MON_FM = 0, MON_USB = 1, MON_PACKET = 2, MON_FT8 = 3, MON_CW = 4, MON_QPSK = 5, MON_PICTURE = 6, MON_BETWEEN = 7, MON_BEACON = 8 };
 /* list: n pairs of channel number (-96..95, steps of 12.5 kHz from the centre)
    and mode. MON_USB at most once: it has no squelch, all its audio is sent,
    6.2 s late, by way of core 4, which tunes it.
@@ -49,6 +49,9 @@ enum { MON_FM = 0, MON_USB = 1, MON_PACKET = 2, MON_FT8 = 3, MON_CW = 4, MON_QPS
    fade must not cut a picture.
    MON_BETWEEN, at most once: the same for a satellite between this step and the next one up,
    which Doppler moves from one to the other: both are added up to one channel.
+   MON_BEACON, at most once: 5.5 kHz below this step, 781.25 complex samples a second, 800 Hz wide
+   and 8 times as strong as I and Q; no squelch. 160 of them, I first, every 8 blocks in place of audio;
+   block: the last of the 8. For tools/beacon.py.
    MON_PACKET PK_CH times at most, numbered in the order of the list. */
 int mon_channels(const int8_t *list, int n);
 void mon_run(const uint8_t *RESTRICT u, int n);     /* n: a multiple of 96 */

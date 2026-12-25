@@ -40,7 +40,7 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
   `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
-  SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, ISS passes, the watch list and callsigns, and
+  the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, ISS passes, the watch list and callsigns, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
 - `py -3.13 build.py sstv` - `build/sstv_rx.exe`, the picture decoder for this PC. Needs a C++ compiler (made from
   `CC`; Zig's works). Without it, or after `clean`, sound is recorded but no pictures; net-test builds it too
@@ -95,6 +95,7 @@ compiler is missing, say so; do not report that build as passing.
 - `tests/il2p_model.py` - IL2P written from its specification, not from `qpsk.c`; gives the
   specification's three examples exactly
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
+- `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
 - `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
 - `third_party/ft8_lib` - FT8 synchronisation, error correction and messages, MIT
   licence, C99. Its README.txt names the two changes. `ft8.c` and `ft8fine.c` use its headers and are
@@ -167,6 +168,7 @@ No `login.json`: no password.
   strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
 - `GET /api/export?from=&to=&channel=&note=[&count=1]` - ZIP for evidence or reports
   (`tools/export.py`): report, WAV files, tables, SHA-256 sums. Not for guests
+- `GET /api/beacon` - GB3NGI every 2 minutes of the last 24 hours, newest first: heard, dB in 500 Hz, Hz off
 - `GET /api/pictures` - newest 100 SSTV pictures; `GET /api/picture?id=&n=` - one as PNG
 - `GET /api/iss` - ISS passes of 10 degrees or more in the next 24 hours; `sonate`: those of SONATE-2
 - `GET /api/audio?id=` - the WAV file, with byte ranges
@@ -219,6 +221,12 @@ No `login.json`: no password.
   levels the sum (`between()`): mean error of a test picture 7 of 255, 26 when it only took the stronger step.
 - Satellites with SSTV on 2 m, checked 2026-12-25 (status.amsat.org, amsat.org "Image satellites", db.satnogs.org): ISS and
   SONATE-2 only, both by schedule. CSS is in the SatNOGS list, but AMSAT does not have it. The others are on 70 cm.
+- Beacon GB3NGI, 144.482 MHz (Slieve Anorra, IO65VB), by the user's choice (2026-12-25): a measure of conditions. It
+  comes in 6 to 9 dB under the noise in 500 Hz, so not for core 3: core 0 sends 800 Hz around it to the PC
+  (`MON_BEACON`, `beacon()`), and `tools/beacon.py` looks for its carrier in each 2 minutes of UTC. It must be there
+  when the beacon's timetable has a carrier, not during JT65b, and JT65b's strongest tone only then. Found down to
+  -22 dB (40 of 40; none in 2000 cycles of noise); steady carriers and other timetables are not taken for it. `hz` also shows how far off the dongle
+  is: -48 Hz on 2026-12-25. `beacon.jsonl`, 10 days. GB3WGI (144.487, same step) was not heard that day.
 - A recording with pictures keeps its sound uncut and gets no transcript. PNG files lie beside the WAV
   (`<id>_1.png`), go with it after 10 days, and are in the export. Guests see them too.
 - The DSP sends all of the USB audio; `SsbGate` in `radiolog.py` opens when
@@ -315,8 +323,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 
 | Core | Image | Job | Code | Tables | Data | Stack, heap | L2 free | Load, live | Load, board test |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | net | Filter bank, FM, squelch, Ethernet | 34 + 8 | 8 | 523 | 8 | 9 | 60% | 159 of 260 cycles per sample |
-| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 9 | 2.5% | 2.7% |
+| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 528 | 8 | 2.5 | 64% | 169 of 260 cycles per sample |
+| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 2.5 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
 | 3 | cwrx | CW | 14 + 12 | 3 | 301 | 16 | 237 | 2.3% | 2.4% |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
@@ -328,8 +336,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - No `printf` in the net image: with its heap and buffers it took 34 KB. `run_net.js` reads `g_done` instead. The
   bench, APRS and CW programs still print; `build.py` gives them a heap of 8 KB.
 - `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
-- A recorded channel costs 4 KB and almost no time. All 41 places (`MON_CH`: 35 channels, 6 decoders) are taken. For
-  more, raise it: there is room for 2. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
+- A recorded channel costs 4 KB and almost no time. All 42 places (`MON_CH`: 35 channels, 6 decoders, 1 beacon) are taken, and core 0 is
+  full. For more, raise it and lower `MON_RING` by 6 for each. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
 - RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 405 KB free. DDR2 is not used: slow without cache.
 - Core 4 is short of memory, not of time. Cores 3 and 5 have the most room.
 - Compiler: cl6x 8.5.0, `-mv6400+ -O3`. Only `monitor.c` and `kernels.c` use intrinsics; the rest is plain C.
@@ -362,7 +370,7 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 | The same, synthetic at 4 dB | 12 of 48 | 46 of 48 |
 | Dongle gain 25 -> 36 dB: EI4FNB over the noise | 14 dB | 18 dB |
 | 1200 baud: window 10 -> 13 samples, filter before the detector | real identifications had wrong bits | decoded live |
-| No printing in the net image: free memory of core 0 | 7 KB | 41 KB (9 with the 7 channels added after) |
+| No printing in the net image: free memory of core 0 | 7 KB | 41 KB (2.5 with the 8 channels added after) |
 | Functions nobody calls left out: free memory of cores 2, 3 and 5 | 63, 229, 331 KB | 81, 237, 334 KB |
 | Page: 304 answers and gzip, each viewer | 340 kB/s | 2 kB/s |
 
@@ -507,6 +515,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
   through the whole chain
 - [x] SSTV: synthetic pictures in 36 modes, on the PC, 2026-12-25
+- [x] GB3NGI found in both cycles of a real recording, by the PC program, 2026-12-25: -10 dB
+- [x] The same live, through the board, 2026-12-25 07:40: -7 dB
 - [ ] A real SSTV picture, from 144.500 or a satellite
 - [ ] CW on 144.050 decoded off the air
 - [x] SSB tuning on core 4 of the board, 2026-12-24: synthetic voice at -1000, -370, 0, +640

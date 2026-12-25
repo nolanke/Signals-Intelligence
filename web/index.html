@@ -67,6 +67,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
   padding: 1px 8px; border-radius: 5px; background: rgba(0,0,0,.78); color: #fff; font-size: 13px; } .cap:empty { display: none; }
 .save { display: inline-block; padding: 5px 11px; border: 1px solid var(--axis); border-radius: 6px; color: inherit; text-decoration: none; font-size: 13px; }
 .save:hover { border-color: var(--accent); }
+.beacon svg { display: block; width: 100%; height: 170px; } .beacon text { fill: var(--ink-2); font-size: 12px; } .beacon line { stroke: var(--line); } .beacon rect { fill: var(--accent); } .beacon .none { fill: var(--axis); }
 .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; max-height: 640px; overflow-y: auto; } .pics figure { margin: 0; } .pics img { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--line); } .pics figcaption { font-size: 13px; margin: 6px 0; } .pics small { color: var(--ink-2); }
 .wave { display: inline-block; vertical-align: middle; width: 330px; height: 40px; margin-left: 8px; cursor: pointer; color: var(--level); }
 .wave svg { width: 100%; height: 100%; display: block; } .wave .rest { opacity: .38; }
@@ -140,6 +141,10 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <div class="fold" id="ft8box" hidden><p class="note" id="ft8note" style="margin:0 0 10px"></p>
     <div class="scroll tall"><table class="act ft8"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Locator</th><th class="num">Strength</th>
       <th class="num">Tone</th><th class="num">Late by</th><th>Message</th></tr></thead><tbody id="ft8rows"></tbody></table></div></div>
+  </section>
+  <section id="gb3ngi">
+    <h2 class="grp"><button data-fold="gb3ngi" aria-expanded="false" aria-controls="gb3ngibox"><i></i>Beacon GB3NGI on 144.482 MHz <span class="sum" id="gb3ngisum"></span></button></h2>
+    <div class="fold" id="gb3ngibox" hidden><p class="note" id="beaconnote" style="margin:0 0 10px"></p><div class="beacon" id="beacon"></div></div>
   </section>
   <section id="cw">
     <h2 class="grp"><button data-fold="cw" aria-expanded="false" aria-controls="cwbox"><i></i>CW on 144.050 MHz <span class="sum" id="cwsum"></span></button></h2>
@@ -450,6 +455,25 @@ function qpsk(p) {
   var r = p.report;
   $("packetnote").textContent = "3600 baud QPSK with IL2P, and the 1200 baud identification." + (r ? " The 3600 baud packets are reported to the OARC packet map as " + r.callsign + ": " + fmt(r.sent) + (r.sent === 1 ? " packet" : " packets") + " since the start" + (r.last ? ", last at " + r.last : "") + (r.waiting ? ", " + r.waiting + " waiting" : "") + (r.error ? ". Problem: " + r.error : "") + "." : "");
 }
+/* Strength over 24 hours, a bar for each 10 minutes: conditions towards Antrim. */
+function beacon(p) {
+  var e = p.entries, h = e.filter(function (x) { return x.heard; }), n = e[0], now = Date.now();
+  $("gb3ngisum").textContent = !n ? "nothing yet" : n.heard ? "heard " + n.time.slice(11, 16) + ", " + fmt(n.db) + " dB" : h.length ? "not heard now, last " + h[0].time.slice(11, 16) : "not heard in 24 hours";
+  var top = h.reduce(function (a, x) { return x.db > a.db ? x : a; }, h[0]);
+  $("beaconnote").textContent = "On Slieve Anorra, Co. Antrim, IO65VB. Measured every 2 minutes, in dB against the noise in 500 Hz: it can be found down to about −22 dB, far below what can be heard. " +
+    (h.length ? "Heard in " + fmt(100 * h.length / e.length) + "% of the last 24 hours' measurements, strongest " + fmt(top.db) + " dB at " + top.time.slice(11, 16) + "." : "");
+  var w = Math.max(300, $("beacon").clientWidth || 900), L = 34, B = 145, y = function (d) { return B - (Math.max(-26, Math.min(20, d)) + 26) / 46 * (B - 8); }, s = {}, i;
+  e.forEach(function (x) { var k = Math.floor((now - new Date(x.time.replace(" ", "T"))) / 600000); if (k < 144) { s[k] = s[k] || {n: 0, db: []}; s[k].n++; if (x.heard) s[k].db.push(x.db); } });
+  var g = (w - L) / 144, out = [-20, -10, 0, 10, 20].map(function (d) { return '<line x1="' + L + '" x2="' + w + '" y1="' + y(d) + '" y2="' + y(d) + '"/><text x="' + (L - 6) + '" y="' + (y(d) + 4) + '" text-anchor="end">' + String(d).replace("-", "−") + '</text>'; }).join("");
+  for (i = 0; i < 144; i++) if (s[i]) {
+    var v = s[i].db, m = v.reduce(function (a, b) { return Math.max(a, b); }, -99), t = clock((now / 1000) - (i + 1) * 600) + "–" + clock(now / 1000 - i * 600);
+    out += '<rect class="' + (v.length ? "" : "none") + '" x="' + (w - (i + 1) * g).toFixed(1) + '" width="' + Math.max(1, g - 1).toFixed(1) + '" y="' + (v.length ? y(m) : B - 2).toFixed(1) + '" height="' + (v.length ? B - y(m) : 2).toFixed(1) + '"><title>' + t + (v.length ? ": strongest " + fmt(m) + " dB, heard " + v.length + " of " + s[i].n + " times" : ": not heard") + '</title></rect>';
+  }
+  [24, 18, 12, 6].forEach(function (k) { out += '<text x="' + (w - k / 24 * (w - L)) + '" y="164">' + clock(now / 1000 - k * 3600) + '</text>'; });
+  out += '<text x="' + w + '" y="164" text-anchor="end">now</text>';
+  var key = (n ? n.time : "") + Math.floor(now / 600000) + w;
+  if ($("beacon").dataset.h !== key) { $("beacon").dataset.h = key; $("beacon").innerHTML = '<svg viewBox="0 0 ' + w + ' 170" role="img" aria-label="Strength of GB3NGI in the last 24 hours">' + out + '</svg>'; }
+}
 function pics(p) {                                          /* drawn anew only for a new picture */
   sum("sstv", p.entries);
   var h = p.entries.map(function (e) {
@@ -523,7 +547,7 @@ function play(id, at) {
 function poll() {
   clearTimeout(timer);
   var t = turn;
-  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures")]).then(function (x) {
+  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon")]).then(function (x) {
     if (t !== turn) return;
     var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
     state = r.state;
@@ -538,11 +562,11 @@ function poll() {
     $("kpis").innerHTML = [[live.length ? live.map(function (k) { return esc(k.name); }).join(", ") : "None", "signals now"], [fmt(r.today), "recordings today"]].concat(typeof r.hits === "number" ? [[fmt(r.hits), "watch list hits in 24 hours"]] : []).map(function (k) {
         return '<div class="kpi"><b>' + k[0] + '</b><span>' + k[1] + '</span></div>'; }).join("");
     var on = function (iss) { return {entries: x[3].entries.filter(function (e) { return (e.mhz === 145.825) === iss; })}; };
-    var lists = {APRS: on(false), ISS: on(true), FT8: x[4], CW: x[5], PACKET: x[7]}, d0 = new Date(), today = d0.getFullYear() + "-" + ("0" + (d0.getMonth() + 1)).slice(-2) + "-" + ("0" + d0.getDate()).slice(-2);
+    var lists = {APRS: on(false), ISS: on(true), FT8: x[4], CW: x[5], PACKET: x[7], GB3NGI: {entries: x[9].entries.filter(function (e) { return e.heard; })}}, d0 = new Date(), today = d0.getFullYear() + "-" + ("0" + (d0.getMonth() + 1)).slice(-2) + "-" + ("0" + d0.getDate()).slice(-2);
     var data = x[2].data.map(function (d) { return {name: d[0], mhz: d[1], place: d[2], last: (lists[d[0]].entries[0] || {}).time, today: lists[d[0]].entries.filter(function (e) { return e.time.slice(0, 10) === today; }).length}; });
     data.forEach(function (d) { if (d.name === "ISS") d.note = nextPass(x[6]); });
     channels(r.channels, data);
-    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]);
+    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]);
     $("title").textContent = "Recordings" + (want ? " on " + want : ""); $("all").hidden = !want;
     var m = x[1].mentions, ml = x[1].mail;
     $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);

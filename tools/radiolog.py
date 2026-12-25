@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dsplink as L, mentions, packetmap, sstv
+import beacon, dsplink as L, mentions, packetmap, sstv
 import pskreporter as P
 from isspass import place
 
@@ -20,7 +20,7 @@ CHUNK = 1344                                        # bytes: 672 samples, a mult
 FS, AUDIO, BLOCK_S = 12500, 320, 0.0256
 FOLDER = os.environ.get("RADIO_LOG") or os.path.join(
     os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "C6472-radio")
-USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN = 1, 0, 2, 3, 4, 5, 6, 7   # modes in src/monitor.h
+USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN, MODE_BEACON = 1, 0, 2, 3, 4, 5, 6, 7, 8   # modes in src/monitor.h
 CHANNELS = [("SSB", 144.300, "SSB calling, upper sideband"), ("SSTV", 144.5, "SSTV pictures, calling frequency of IARU Region 1"),
             ("S-EMG", 144.525, "Local emergency simplex")]
 CHANNELS += [("S%d" % (8 + i), round(145.2 + i * 0.025, 3),
@@ -61,9 +61,11 @@ CW = ("CW", 144.05, "CW calling, Morse decoded on DSP core 3")
 FT_RATE, FT_SLOT = 25000, 375000                    # samples per second and per 15 s, as in src/rxlink.h
 ISS = ("ISS", 145.825, "APRS from the International Space Station during passes, with Doppler")
 QPSK = ("PACKET", 144.95, "3600 bit/s packet (QPSK, IL2P), decoded on DSP core 5")
+BEACON = ("GB3NGI", 144.482, "Beacon on Slieve Anorra, Co. Antrim, IO65VB: a measure of conditions")
 IDENT = 2                                           # index below: how the stations of QPSK identify, 1200 baud
 PACKETS = [APRS, ISS, ("PACKET", 144.95, "1200 baud identification")]                               # at most PK_CH in src/packet.h
-LIST = [(b, USB if i == SSB else BETWEEN if CHANNELS[i][0] == "SONATE" else PICTURE if i in PICTURES else FM) for i, b in enumerate(BINS)] + [(bin_of(c[1]), PACKET) for c in PACKETS] + [(bin_of(FT8[1]), MODE_FT8), (bin_of(CW[1]), MODE_CW), (bin_of(QPSK[1]), MODE_QPSK)]
+LIST = [(b, USB if i == SSB else BETWEEN if CHANNELS[i][0] == "SONATE" else PICTURE if i in PICTURES else FM) for i, b in enumerate(BINS)] + [(bin_of(c[1]), PACKET) for c in PACKETS] + [(bin_of(FT8[1]), MODE_FT8), (bin_of(CW[1]), MODE_CW), (bin_of(QPSK[1]), MODE_QPSK),
+                                                                                                    (bin_of(BEACON[1]), MODE_BEACON)]
 
 
 class Radio(L.Client):
@@ -73,6 +75,7 @@ class Radio(L.Client):
         self.blocks, self.levels, self.missed = {}, [], 0
         self.half, self.slip = [[], []], 0
         self.packet, self.got, self.core1 = None, 0, {}
+        self.slow = []                                  # (block, samples) for beacon.py
         self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0}, None
         self.core2, self.core3, self.core4, self.core5, self.parts = {}, {}, {}, {}, {}
 
@@ -246,6 +249,9 @@ class Radio(L.Client):
                     self.missed += 1
                     continue
                 c, n, p = struct.unpack_from("<3I", d)
+                if c & 255 == len(LIST) - 1:
+                    self.slow.append((n, array.array("h", d[12:12 + 2 * AUDIO])))
+                    continue
                 out.append((c & 255, c >> 16 if c & 255 == SSB else c >> 8 & 1, n, p, array.array("h", d[12:12 + 2 * AUDIO])))
             self.seen = want[-1] + 1
         self.blocks.clear()
@@ -800,6 +806,40 @@ KINDS = {"C": "Connect", "D": "Disconnect", "UA": "Accepted", "DM": "Not connect
          "RR": "Received", "RNR": "Busy", "REJ": "Repeat", "SREJ": "Repeat one"}
 
 
+class BeaconLog(Records):
+    """GB3NGI, one entry every 2 minutes, heard or not. hz: how far off the dongle is, at least mostly."""
+    NAME, KEYS = "beacon.jsonl", ("time", "db", "hz", "heard")
+    CYCLE = int(beacon.CYCLE * beacon.RATE)
+
+    def __init__(self, folder=FOLDER):
+        Records.__init__(self, folder)
+        self.cycle, self.got = None, []
+
+    def add(self, block, pcm, start):
+        """160 complex samples that end with this block; start: UTC of the first sample of all."""
+        t = start + (block - 7) * BLOCK_S
+        n = int(t // beacon.CYCLE)
+        if n != self.cycle:
+            if self.got and sum(len(p) for _, p in self.got) > 1.9 * self.CYCLE:
+                threading.Thread(target=self.look, args=(self.cycle, self.got), daemon=True).start()
+            self.cycle, self.got = n, []
+        self.got.append((int(round((t - n * beacon.CYCLE) * beacon.RATE)), pcm))
+
+    def look(self, cycle, got):
+        x = [0j] * (self.CYCLE + 200)                   # what was lost stays silent
+        for at, p in got:
+            x[at:at + len(p) // 2] = [complex(a, b) for a, b in zip(p[::2], p[1::2])]
+        m = beacon.measure(x[:self.CYCLE], lambda: time.sleep(0.01))
+        if m:
+            at = cycle * beacon.CYCLE
+            self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)), "db": m[0], "hz": m[1], "heard": m[2]}, at)
+
+    def recent(self, now=None):
+        """The last 24 hours, newest first."""
+        cut = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime((now or time.time()) - 86400))
+        return [e for e in self.newest(720) if e["time"] >= cut]
+
+
 class SlotClock:
     """UTC of the first sample the DSP got. Samples reach the PC in bursts and late,
     never early, so the smallest delay of the last 10 to 20 s is the right one."""
@@ -854,6 +894,7 @@ class Log:
         self.ft8 = Ft8Log(folder)
         self.cw = CwLog(folder)
         self.qpsk = QpskLog(folder)
+        self.beacon = BeaconLog(folder)
         self.open, self.counts = {}, collections.Counter()
         self.work = queue.Queue()
         threading.Thread(target=self._worker, daemon=True).start()
@@ -1231,6 +1272,10 @@ class Monitor:
                     r._drain(r.WINDOW)
                     for a in r.fetch_audio():
                         self.log.add(*a)
+                    for n, x in r.slow:
+                        if clock.old is not None:       # else its time is not known well yet
+                            self.log.beacon.add(n, x, clock.start())
+                    r.slow.clear()
                     self.log.tick(int(r.status.next * 7 / 640) - 4)
                 if r.seq % 800 == 0:
                     r.ask(7, 0, r.session)

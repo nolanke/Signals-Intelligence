@@ -1247,6 +1247,80 @@ def pictures():
     return ok
 
 
+def beacons():
+    """GB3NGI in noise by its published times: found where it is, at its strength. Noise,
+    a carrier that never stops and a beacon with other times are not taken for it."""
+    import array, tempfile, time, beacon as B, radiolog as R
+    rnd, ok, n = random.Random(5), True, R.BeaconLog.CYCLE
+    noise = [complex(rnd.gauss(0, 70), rnd.gauss(0, 70)) for _ in range(n)]            # power 9800
+    day = 1798200000 // 120 * 120
+
+    def cycle(db, hz, kind):
+        amp, x, ph = math.sqrt(9800 * 500 / B.RATE * 10 ** (db / 10.0)), [], 0.0
+        sync = [rnd.random() < 0.5 for _ in range(126)]
+        tones = [0 if s else 2 + rnd.randrange(64) for s in sync]
+        keys = [rnd.random() < 0.5 for _ in range(3000)]
+        for k in range(n):
+            t = k / B.RATE + (60 if kind == "late" else 0)
+            t = t - 120 if t >= 120 else t
+            on, f = kind != "none", hz
+            if kind in ("beacon", "late"):
+                if 1 <= t < 47.8:
+                    f += 1270.46 - 1500 + 5.383 * tones[min(125, int((t - 1) / 0.37152))]
+                elif t < 52 or 63 < t < 64 or 102 < t < 103:
+                    on = False
+                elif t < 63 or 90 < t < 102:
+                    on = keys[int(t * 25)]
+            ph += 2 * math.pi * f / B.RATE
+            x.append(noise[k] + (amp * cmath.exp(1j * ph) if on else 0))
+        return x
+    with tempfile.TemporaryDirectory() as d:
+        log = R.BeaconLog(d)
+        for i, (db, hz, kind) in enumerate(((-15, -48.0, "beacon"), (10, 90.0, "beacon"), (0, 0, "none"), (10, 20.0, "carrier"), (0, 20.0, "late"))):
+            rnd.shuffle(noise)
+            x = cycle(db, hz, kind)
+            start = day + 240 * i - 3.3                 # the DSP began 3.3 s before; only every other cycle, so that each ends
+            for b in range(7, int((123.3 + 4) / R.BLOCK_S), 8):
+                at = int(round((start + (b - 7) * R.BLOCK_S - day - 240 * i) * B.RATE))
+                if b % 800 == 7 and b > 700:            # a lost packet
+                    continue
+                part = [x[k] if 0 <= k < n else 0j for k in range(at, at + 160)]
+                log.add(b, array.array("h", [int(v) for z in part for v in (z.real, z.imag)]), start)
+            end = time.time() + 20
+            while len(log.list) <= i and time.time() < end:
+                time.sleep(0.02)
+            e = log.list[-1] if len(log.list) == i + 1 else {}
+            fine = e.get("heard") == (kind == "beacon") and (kind != "beacon" or (abs(e["db"] - db) < 1.2 and abs(e["hz"] - hz) < 0.8))
+            ok &= fine
+            print("Beacon, %s at %d dB, %+d Hz: %s: %s" % (kind, db, hz, e or "no entry", "OK" if fine else "WRONG"))
+        ok &= len(R.BeaconLog(d).recent(day + 3600)) == 5 and not R.BeaconLog(d).recent(day + 200000)
+    return ok
+
+
+def slow(link):
+    """The narrow slice for the beacon: a weak carrier 30 Hz above 144.482 MHz comes out there,
+    8 times as strong; one 1 kHz away does not."""
+    import radiolog as R
+    r = R.Radio(link)
+    r.open()
+    u = _mon.setdefault("slow", fm_channels([(144.48203, 1.0, None), (144.4830, 30, None)], 1.0))
+    for i in range(0, len(u) - R.CHUNK, R.CHUNK):
+        r.data(u[i:i + R.CHUNK])
+        if i // R.CHUNK % 200 == 199:
+            r._drain(0)
+            r.fetch_audio()
+    r._drain(0)
+    r.ask(3, 0, r.session)
+    r.fetch_audio()
+    z = [complex(a, b) for _, p in r.slow[1:] for a, b in zip(p[::2], p[1::2])]
+    amp = lambda hz: abs(sum(v * cmath.exp(-2j * math.pi * hz * k / 781.25) for k, v in enumerate(z))) / max(1, len(z))   # noqa: E731
+    best = max(range(-300, 301, 2), key=amp) if z else 0
+    want = 1.0 / 127.5 * 16384 * 8
+    ok = len(z) >= 480 and abs(best - 30) <= 2 and abs(20 * math.log10(amp(30) / want)) < 1.5 and [b for b, _ in r.slow] == list(range(7, 8 * len(r.slow), 8))
+    print("Slice for the beacon: %d samples, %+d Hz, %.1f dB from right: %s" % (len(z), best, 20 * math.log10(max(1e-9, amp(30)) / want), "OK" if ok else "WRONG"))
+    return ok
+
+
 class NoText:
     """As much of a Transcriber as its _next() needs."""
     def __init__(self, log):
