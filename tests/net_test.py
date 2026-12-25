@@ -1293,6 +1293,14 @@ def beacons():
             fine = e.get("heard") == (kind == "beacon") and (kind != "beacon" or (abs(e["db"] - db) < 1.2 and abs(e["hz"] - hz) < 0.8))
             ok &= fine
             print("Beacon, %s at %d dB, %+d Hz: %s: %s" % (kind, db, hz, e or "no entry", "OK" if fine else "WRONG"))
+        # The dongle's offset: the middle of the last hour, else of the last 5; 0 if never heard.
+        log.list = [{"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(day + 120 * i)), "db": 0, "hz": hz, "heard": hz is not None}
+                    for i, hz in enumerate((-60.0,) * 40 + (-40.0, None, -42.0, -300.0, -41.0) * 5)]
+        fine = [log.offset(day + 120 * 70), log.offset(day + 120 * 65 + 1500), log.offset(day + 1e6)] == [-41.0, -41.0, -41.0]
+        log.list = log.list[1 + 40:42]
+        fine &= log.offset(day) == 0.0
+        print("Offset of the dongle: %s" % ("OK" if fine else "WRONG"))
+        ok &= fine
         ok &= len(R.BeaconLog(d).recent(day + 3600)) == 5 and not R.BeaconLog(d).recent(day + 200000)
     return ok
 

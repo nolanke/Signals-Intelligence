@@ -303,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/cw":                           # newest first
             self.send(200, {"entries": log.cw.newest(200)})
         elif u.path == "/api/beacon":                       # GB3NGI, newest first, 24 hours
-            self.send(200, {"entries": log.beacon.recent()})
+            self.send(200, {"entries": log.beacon.recent(), "offset": log.beacon.offset()})
         elif u.path == "/api/qpsk":                         # newest first
             self.send(200, {"entries": log.qpsk.newest(200), "report": log.qpsk.reporter.state()})
         elif u.path == "/api/iss":                          # passes in the next 24 hours

@@ -834,6 +834,15 @@ class BeaconLog(Records):
             at = cycle * beacon.CYCLE
             self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)), "db": m[0], "hz": m[1], "heard": m[2]}, at)
 
+    def offset(self, now=None):
+        """Hz that the dongle reads too high, all over the band: the middle one of the last hour's
+        measurements, as it changes with temperature; or else of the last 5. 0 if the beacon was never heard."""
+        cut = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime((now or time.time()) - 3600))
+        with self.lock:
+            v = [(e["time"], e["hz"]) for e in self.list if e["heard"]]
+        v = sorted(hz for t, hz in v[-30:] if t >= cut) or sorted(hz for _, hz in v[-5:])
+        return v[len(v) // 2] if v else 0.0
+
     def recent(self, now=None):
         """The last 24 hours, newest first."""
         cut = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime((now or time.time()) - 86400))
@@ -1060,7 +1069,8 @@ class Log:
                 e["pictures"].append(dict(p, time=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"] + p["at"]))))
             self.counts["pictures"] += len(found)
         if t.get("tuned"):
-            e["tuned"], e["tuned_sure"] = stations(t["tuned"])
+            hz, e["tuned_sure"] = stations(t["tuned"])
+            e["tuned"] = [int(round((v - self.beacon.offset()) / 10.0)) * 10 for v in hz]
         with self.lock:
             with open(self.path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
@@ -1293,9 +1303,12 @@ class Monitor:
                     phase = clock.phase()
                     if phase is not None:
                         r.ask(10, phase, r.session)
+                    off = self.log.beacon.offset()
                     for m in r.ft8():
+                        m["hz"] = round(m["hz"] - off)
                         self.log.ft8.add(m, clock.start())
                     for m in r.cw():
+                        m["hz"] = round(m["hz"] - off)
                         if is_morse(m):
                             self.log.cw.add(m, clock.start())
                         else:

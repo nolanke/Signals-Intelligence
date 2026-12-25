@@ -225,8 +225,9 @@ No `login.json`: no password.
   comes in 6 to 9 dB under the noise in 500 Hz, so not for core 3: core 0 sends 800 Hz around it to the PC
   (`MON_BEACON`, `beacon()`), and `tools/beacon.py` looks for its carrier in each 2 minutes of UTC. It must be there
   when the beacon's timetable has a carrier, not during JT65b, and JT65b's strongest tone only then. Found down to
-  -22 dB (40 of 40; none in 2000 cycles of noise); steady carriers and other timetables are not taken for it. `hz` also shows how far off the dongle
-  is: -48 Hz on 2026-12-25. `beacon.jsonl`, 10 days. GB3WGI (144.487, same step) was not heard that day.
+  -22 dB (40 of 40; none in 2000 cycles of noise); steady carriers and other timetables are not taken for it. It is GPS-locked, so `hz` shows how far
+  off the dongle is: -48 to -40 Hz on 2026-12-25, changing with temperature. `BeaconLog.offset()`, the middle of the last hour, is taken off
+  the frequencies of FT8 (also for PSK Reporter), CW and SSB, by the user's choice. FM needs none. `beacon.jsonl`, 10 days. GB3WGI (144.487, same step) was not heard that day.
 - A recording with pictures keeps its sound uncut and gets no transcript. PNG files lie beside the WAV
   (`<id>_1.png`), go with it after 10 days, and are in the export. Guests see them too.
 - The DSP sends all of the USB audio; `SsbGate` in `radiolog.py` opens when
