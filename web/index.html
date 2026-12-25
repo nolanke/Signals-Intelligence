@@ -434,14 +434,14 @@ function passText(p, name) {
 }
 function packets(p) {
   sum("aprs", p.entries);
+  latest("aprs", p.entries);
   $("pkts").innerHTML = p.entries.map(function (e) {
     return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b></td><td><small>' + esc(e.path) + '</small></td><td>' + (e.mhz === 145.825 ? "<b>ISS</b>" : fmt(e.mhz, 3)) + '</td><td class="info">' + esc(e.info) + '</td></tr>'; }).join("") ||
     '<tr><td colspan="5"><small>No packets decoded yet.</small></td></tr>';
 }
 function ft8(p, s) {
   sum("ft8", p.entries);
-  var who = p.entries.filter(function (e) { return /[A-Z0-9]{3}/.test(e.from); })[0];        /* not one known only by its hash */
-  if (who) $("ft8sum").textContent += " · most recent " + who.from;
+  latest("ft8", p.entries);
   if (p.furthest) $("ft8sum").textContent += " · furthest " + p.furthest.call + ", " + p.furthest.grid + ", " + fmt(p.furthest.km) + " km";
   $("ft8rows").innerHTML = p.entries.map(function (e) {
     return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b></td><td>' + esc(e.to) + '</td><td>' + esc(e.grid) + '</td><td class="num">' + fmt(e.snr) + ' dB</td><td class="num">' + fmt(e.hz) +
@@ -453,6 +453,7 @@ function ft8(p, s) {
 }
 function qpsk(p) {
   sum("packet", p.entries);
+  latest("packet", p.entries);
   $("packetrows").innerHTML = p.entries.map(function (e) {
     return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b></td><td>' + esc(e.to) + '</td><td><small>' + esc(e.kind) + '</small></td><td class="info">' + esc(e.info) + '</td></tr>'; }).join("") ||
     '<tr><td colspan="5"><small>No packets decoded yet.</small></td></tr>';
@@ -506,6 +507,10 @@ function go(k) { fold(k, true); $(k).scrollIntoView({behavior: "smooth"}); }
 function sum(k, list) {                                     /* what a closed list says of itself */
   var d = new Date(), today = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2), t = list.length && list[0].time;
   $(k + "sum").textContent = t ? "newest " + fmt(list.length) + ", last " + (t.slice(0, 10) === today ? t.slice(11, 16) : t.slice(0, 16)) : "nothing yet";
+}
+function latest(k, list) {                                  /* who was heard last; not one known only by its hash */
+  var who = list.filter(function (e) { return /[A-Z0-9]{3}/.test(e.from); })[0];
+  if (who) $(k + "sum").textContent += " · most recent " + who.from;
 }
 /* A small bar for each DSP core: how much of its time is used. */
 var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW", "SSB, tuned by itself", "3600 baud packets"];
