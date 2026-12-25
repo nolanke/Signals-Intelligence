@@ -1,7 +1,7 @@
 """When the International Space Station and the satellite SONATE-2 pass over, for their
 packets on 145.825 MHz and pictures on 145.800 and 145.880.
 
-The orbits come from CelesTrak (celestrak.org), downloaded once in 3 days; those
+The orbits come from CelesTrak (celestrak.org), downloaded once a day; those
 requests say nothing about this station. The passes are worked out here, for the
 locator in station.json. Without that file nothing is downloaded or shown.
 
@@ -11,7 +11,7 @@ import calendar, json, math, os, re, sys, threading, time, urllib.request
 
 URL = "https://celestrak.org/NORAD/elements/gp.php?CATNR=%s&FORMAT=TLE"
 ISS, SONATE = ("25544", "iss.json"), ("59112", "sonate.json")      # number in the catalogue, file for the orbit
-EVERY, RETRY, OLD = 3 * 86400, 6 * 3600, 14 * 86400         # s; older orbits are not used
+EVERY, RETRY, OLD = 86400, 6 * 3600, 14 * 86400             # s; older orbits are not used
 LOWEST = 10                                                 # degrees: lower passes are left out
 TWOPI = 2 * math.pi
 RE, MU, J2, J3, J4 = 6378.135, 398600.8, 0.001082616, -0.00000253881, -0.00000165597

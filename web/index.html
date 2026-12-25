@@ -59,7 +59,7 @@ dialog form { display: grid; gap: 11px; } dialog p { margin: 0; } dialog label {
 .grp button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; width: 100%; padding: 9px 4px; background: none; border: 0; color: var(--ink); text-align: left; border-radius: 6px; }
 .grp button:hover:enabled { background: var(--page); } .grp button:disabled { cursor: default; } .grp b { font-size: 15px; min-width: 52px; } .grp small, .grp span { color: var(--ink-2); } .grp .sum { margin-left: auto; font-size: 13px; } .grp .tag { color: #1a1a1a; }
 .grp i { width: 0; height: 0; align-self: center; border: 5px solid transparent; border-left-color: var(--ink-2); border-right: 0; } .grp [aria-expanded=true] i { transform: rotate(90deg); } .grp button:disabled i { display: none; }
-h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .sum { font-weight: 400; } .fold { margin-top: 10px; } #note:empty { display: none; }
+h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .sum { font-weight: 400; } #title { color: var(--ink); } .fold { margin-top: 10px; } #note:empty { display: none; }
 .grp.now b::after { content: " \25B6"; color: var(--good); } .rec .grp td { padding: 0; }
 .calls { margin-top: 5px; max-width: 300px; } .calls button { font-size: 12px; line-height: 1.5; min-height: 0; margin: 0 2px 4px 0; padding: 0 7px; background: none; color: var(--ink); border: 1px solid var(--axis); border-radius: 9px; } .calls .alike { border-style: dashed; } .calls button:hover { border-color: var(--accent); }
 .said .hot { background: var(--accent); color: #fff; }
@@ -120,8 +120,9 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <div class="bar"><h2>Channels</h2><button id="quiet" hidden></button></div>
     <div id="chans"></div>
   </section>
-  <section>
-    <div class="bar"><h2 id="title">Recordings</h2>
+  <section id="rec">
+    <h2 class="grp"><button data-fold="rec" aria-expanded="false" aria-controls="recbox"><i></i><span id="title">Recordings</span> <span class="sum" id="recsum"></span></button></h2>
+    <div class="fold" id="recbox" hidden><div class="bar">
       <label><input type="checkbox" id="auto"> Play new ones as they arrive</label>
       <label>Day <input type="date" id="day"></label>
       <button id="export" hidden>Export…</button>
@@ -129,7 +130,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
       <button id="every" hidden></button>
       <button id="all" hidden>Show all channels</button></div>
     <div class="scroll"><table class="rec"><thead><tr><th>Time</th><th>Channel</th><th class="num">MHz</th><th class="num">Length</th>
-      <th class="num">Level</th><th>Listen</th><th>Save</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <th class="num">Level</th><th>Listen</th><th>Save</th></tr></thead><tbody id="rows"></tbody></table></div></div>
     <p class="note" id="note" role="alert"></p>
   </section>
   <section id="sstv">
@@ -490,7 +491,7 @@ function cw(p) {
     return '<tr><td>' + esc(e.time) + '</td><td class="num">' + fmt(e.mhz, 4) + '</td><td class="num">' + fmt(e.wpm) + ' WPM</td><td class="num">' + fmt(e.snr) + ' dB</td><td class="num">' + fmt(e.seconds) +
       ' s</td><td class="info">' + esc(e.text) + '</td></tr>'; }).join("") || '<tr><td colspan="6"><small>No CW decoded yet.</small></td></tr>';
 }
-/* The lists below the recordings are closed until clicked, remembered as above. */
+/* The recordings and the lists below them are closed until clicked, remembered as above. */
 var folds = {};
 try { folds = JSON.parse(localStorage.getItem("folds")) || {}; } catch (e) { }
 function fold(k, o) {
@@ -580,6 +581,8 @@ function poll() {
     if (k < 0 || added.some(function (e) { return !heads[e.channel]; })) $("rows").innerHTML = grouped(log) || '<tr><td colspan="7"><small>No recordings here yet.</small></td></tr>';
     else added.reverse().forEach(function (e) { heads[e.channel].insertAdjacentHTML("afterend", row(e)); });
     groups();
+    var all = sets.reduce(function (a, g) { return a + g.found; }, 0), hits = sets.reduce(function (a, g) { return a + g.mentions; }, 0), at = sets.map(function (g) { return g.last; }).sort().pop();
+    $("recsum").innerHTML = !all ? "none" : (hits ? '<span class="tag">Watch list: ' + fmt(hits) + '</span> ' : "") + fmt(all) + (all === 1 ? " recording" : " recordings") + ", last " + (at.slice(0, 10) === today ? at.slice(11, 16) : at.slice(0, 16));
     if (first && ids.length) { first = false; play(ids[0], 0); }          /* a card was clicked */
     else if (k > 0 && (onAir || $("auto").checked)) { queue = queue.concat(ids.slice(0, k).reverse()); onAir = false; }
     else if ($("auto").checked && newest === "" && ids.length) queue = queue.concat(ids.slice().reverse());
@@ -599,7 +602,7 @@ function show() { turn++; newest = null; queue = []; first = onAir = false; poll
 function choose(name, open) {
   player.pause();
   if (want === name) { want = ""; show(); return; }
-  want = name; show(); first = true; onAir = open;
+  fold("rec", true); want = name; show(); first = true; onAir = open;
 }
 $("go").onclick = function () {
   this.disabled = true;
@@ -653,7 +656,7 @@ $("every").onclick = function () {
 $("rows").onclick = function (e) {
   var h = e.target.closest(".grp button"), all = e.target.closest(".more button"), name = (h || all) && e.target.closest("tr").dataset.g;
   if (h) { if (opened[name]) delete opened[name]; else opened[name] = 1; remember(); return; }
-  if (all) { want = name; show(); $("title").scrollIntoView(); return; }
+  if (all) { fold("rec", true); want = name; show(); $("title").scrollIntoView(); return; }
   var r = e.target.closest("tr[data-id]"), w = e.target.closest(".wave"); if (!r) return;
   if (e.target.closest(".edit")) { edit(r); return; }
   if (e.target.closest(".fix")) return;

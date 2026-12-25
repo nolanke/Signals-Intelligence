@@ -271,7 +271,8 @@ def sideband(x):
 
 def ident():
     """CW identification with a distorted tone, as EI2SBR sends it (600 Hz, third
-    harmonic 8 dB down): dropped alone, cut out when speech follows it."""
+    harmonic 8 dB down), and one with hiss over its tone, as EI2CYR comes in
+    (1000 Hz, 60 to 80% of the sound): dropped alone, cut out when speech follows."""
     import array, radiolog as R
     rnd = random.Random(5)
     a, b = keyed("EI2SBR", 20, 600), keyed("EI2SBR", 20, 1800)
@@ -281,13 +282,19 @@ def ident():
         return R.clean([(1, array.array("h", [int(v) for v in x[i:i + n]])) for i in range(0, len(x) - n + 1, n)])
     pcm, why = run(cw)
     ok = pcm is None and why == "cw"
+    noise = [rnd.gauss(0, 1100) for _ in range(len(cw) * 2)]
+    hiss = [p - q for p, q in zip(noise, noise[1:])]        # rises with frequency, as after an FM detector
+    weak = [3600 * p + q for p, q in zip(keyed("EI2CYR", 20, 1000), hiss)]
+    pcm, why = run(weak)
+    ok = ok and pcm is None and why == "cw"
     v = speech()
     if v:
         v = [6000 * s for s in v]
         alone, _ = run(v)
-        both, _ = run(cw + [rnd.gauss(0, 100) for _ in range(12500)] + v)
-        ok = ok and alone is not None and both is not None and abs(len(both) - len(alone)) < 0.4 * R.FS
-    print("CW identification with a distorted tone left out: %s" % ("OK" if ok else "WRONG"))
+        for x in (cw, weak):
+            both, _ = run(x + [rnd.gauss(0, 100) for _ in range(12500)] + v)
+            ok = ok and alone is not None and both is not None and abs(len(both) - len(alone)) < 0.4 * R.FS
+    print("CW identification with a distorted or noisy tone left out: %s" % ("OK" if ok else "WRONG"))
     return ok
 
 

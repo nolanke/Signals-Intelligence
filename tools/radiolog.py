@@ -292,7 +292,12 @@ def part(s, f):
 def keyed(x, out):
     """Mark CW whose tone is not a pure sine (EI2SBR has a strong third
     harmonic). Speech changes pitch; CW stays on one, so look for a pitch that
-    many frames of the same 5 s share, then test each frame for it."""
+    many frames of the same 5 s share, then test each frame for it. A noisy
+    signal (EI2CYR) has hiss over its tone: after de-emphasis the tone stands out."""
+    y, soft = 0.0, []
+    for v in x:
+        y += 0.14 * (v - y)
+        soft.append(y)
     for i0 in range(0, len(out), 250):
         at = [i for i in range(i0, min(len(out), i0 + 250)) if out[i] == "v"]
         look = [x[F * i:F * i + F] for i in at[::max(1, len(at) // 50)]]
@@ -303,10 +308,11 @@ def keyed(x, out):
             continue
         f = max((sum(sorted((part(s, g) for s in look), reverse=True)[:n]), g) for g in range(f - 25, f + 26, 5))[1]
         for i in at:
-            s = x[F * i:F * i + F]
-            p = part(s, f)
-            if p > 0.35 and p + sum(part(s, k * f) for k in (2, 3, 5) if k * f < 5500) > 0.8:
-                out[i] = "t"
+            for s in (x[F * i:F * i + F], soft[F * i:F * i + F]):
+                p = part(s, f)
+                if p > 0.35 and p + sum(part(s, k * f) for k in (2, 3, 5) if k * f < 5500) > 0.8:
+                    out[i] = "t"
+                    break
 
 
 def frames(x, least=400.0):

@@ -119,7 +119,7 @@ compiler is missing, say so; do not report that build as passing.
   core (`cores()`: name a core's job there),
   and one for this PC's processor. Not its temperature: Windows' "Thermal Zone" counter stays
   at 27.9 C under any load here. Recordings
-  are grouped by channel, newest on top, and closed until clicked, like the FT8, CW, packet, APRS and
+  are one closed list too, in it grouped by channel, newest on top, each closed until clicked, like the FT8, CW, packet, APRS and
   frequency lists (`fold()`), by the user's choice
 - `web/server.py` - its server; `web/login.py` - passwords and cookies
 
@@ -236,7 +236,8 @@ No `login.json`: no password.
 - An FM transmission ends 0.5 s after the signal. It is kept if it has 0.4 s of sound
   that is neither a single tone (CW) nor hiss; CW parts are cut out.
   EI2SBR (RV62) sends 600 Hz with a strong third harmonic, so `keyed()` looks for
-  one steady pitch with its harmonics. Digital modes
+  one steady pitch with its harmonics. EI2CYR (RV49) has hiss over its 1000 Hz (60 to 80% of the sound is tone),
+  so `keyed()` also tests the de-emphasised sound, where it is about 90%. Digital modes
   are not recognised and are saved as noise.
 - Active frequencies: the DSP counts, for each step from 143.8875 to 146.2125 MHz, the
   blocks with a steady envelope (`band_block()`, message 8); the PC also counts a
@@ -251,8 +252,8 @@ No `login.json`: no password.
   steady offset after the FM discriminator; `pk_poll()` takes the mean away. Without
   that nothing decodes at the largest shift.
 - Passes of the ISS and SONATE-2: `tools/isspass.py`, own SGP4, checked against the sgp4 and skyfield
-  libraries (not needed to run). Orbit from celestrak.org every 3 days, agreed with the
-  user; kept in `iss.json` and `sonate.json`. SONATE-2 is at about 330 km and sinking (2026-12-25): when it is gone, take it out. The locator comes from `station.json` and is never sent.
+  libraries (not needed to run). Orbits from celestrak.org every day (6 hours after
+  a failure), by the user's choice; kept in `iss.json` and `sonate.json`. SONATE-2 is at about 330 km and sinking (2026-12-25): when it is gone, take it out. The locator comes from `station.json` and is never sent.
 - FT8, 144.174 MHz USB, audio 200-3000 Hz: core 2. The PC tells the DSP where the UTC
   15 s periods start (`SlotClock`: the smallest delay of the samples), so this PC's clock
   must be right within about 1 s. The library finds candidates; `ft8fine.c` decodes them with the

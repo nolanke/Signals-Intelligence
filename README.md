@@ -27,8 +27,8 @@ the Chinese Space Station (145.985) are saved as PNG files, once `py -3.13 build
 signal or carrier was heard, with a waterfall of the last 24 hours. "Export..." makes a ZIP
 of recordings, tables and a report, with check sums. For text of what was said, run
 `tools/setup_whisper.ps1` once; the audio never leaves this PC. Pass times of the ISS
-and SONATE-2 need your locator in `station.json` and their orbits downloaded from celestrak.org once in
-3 days, see `tools/isspass.py`. The page asks for a password
+and SONATE-2 need your locator in `station.json` and their orbits downloaded from celestrak.org once
+a day, see `tools/isspass.py`. The page asks for a password
 once `py -3.13 web/server.py --set-password` has set one. Transcripts that mention a term of
 your watch list (`watch.json`, see `tools/mentions.py`) are
 marked, and emailed with the recording as MP3 once `py -3.13 tools/mentions.py --setup` has your Gmail app
