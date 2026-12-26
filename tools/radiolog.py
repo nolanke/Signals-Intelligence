@@ -1314,6 +1314,24 @@ class Slip:
         return True
 
 
+class Load:
+    """Percent of its time that each core was busy in the last minute, from the DSP's counts of
+    1024 cycles. These begin again at 0 after 7037 s of work, 3 hours for core 0; the
+    difference over a minute stays right."""
+    LAST = 60                                           # s; 4 periods of FT8
+
+    def __init__(self):
+        self.old = collections.deque()                  # (second, counts)
+
+    def add(self, sec, counts):
+        old = self.old
+        old.append((sec, counts))
+        while sec - old[1 if len(old) > 1 else 0][0] >= self.LAST:
+            old.popleft()
+        t, first = old[0]
+        return [round(((b - a) & 0xFFFFFFFF) * 1024 / 6.25e6 / max(sec - t, 1e-9), 1) for a, b in zip(first, counts)]
+
+
 class Monitor:
     """Dongle to DSP to Log. run() works until stop() or an error, or until the net
     begins or ends: then it has to be called again."""
@@ -1361,9 +1379,9 @@ class Monitor:
         threading.Thread(target=reader, daemon=True).start()
         c1, c2, c3, c4, c5 = dict(r.core1), dict(r.core2), dict(r.core3), dict(r.core4), dict(r.core5)
 
-        def since(now, then, k="busy"):
+        def since(now, then, k):
             return (now.get(k, 0) - then.get(k, 0)) & 0xFFFFFFFF
-        t0, k0, clip, looked = None, r.status.kcycles, 0, 0
+        t0, clip, looked, load = None, 0, 0, Load()
         slip, self.slips, wait, why = Slip(), 0, 0, collections.deque(maxlen=10)    # why: to look into false ones
         try:
             while not self.halt.is_set():
@@ -1419,10 +1437,8 @@ class Monitor:
                     self.levels = [(dbfs(v[0]), v[2]) for v in r.levels[:len(CHANNELS)]]
                     self.levels[SSB] = (self.log.gate.db, self.log.gate.hang > 0)
                     sec = r.seq * 672.0 / RATE
-                    k = (r.status.kcycles - k0) & 0xFFFFFFFF
-                    self.stats = {"seconds": round(sec), "load": round(k * 1024 / 6.25e6 / sec, 1),
-                                  "loads": [round(v * 1024 / 6.25e6 / sec, 1) for v in
-                                            (since(r.core1, c1), since(r.core2, c2), since(r.core3, c3), since(r.core4, c4), since(r.core5, c5))],
+                    busy = load.add(sec, [r.status.kcycles] + [c.get("busy", 0) for c in (r.core1, r.core2, r.core3, r.core4, r.core5)])
+                    self.stats = {"seconds": round(sec), "load": busy[0], "loads": busy[1:],
                                   "ssb": {"lost": since(r.core4, c4, "lost"), "late": r.core4.get("late", 0)},
                                   "ft8": {"slots": since(r.core2, c2, "slots"), "lost": since(r.core2, c2, "lost"),
                                           "late": since(r.core2, c2, "late"), "work": round(r.core2.get("work", 0) * 1024 / 625e6, 2)},

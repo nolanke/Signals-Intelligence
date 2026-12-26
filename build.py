@@ -632,6 +632,7 @@ def net_test():
     ok = T.expiry()
     ok &= T.wordless()
     ok &= T.crowd()
+    ok &= T.loads()
     ok &= T.pictures()
     ok &= T.beacons()
     ok &= T.ident()

@@ -116,7 +116,7 @@ compiler is missing, say so; do not report that build as passing.
   user's choice; all are still recorded. The waterfall shows 6, 12 or 24 hours; its heading, colour key and
   selector are under it, by the user's choice, so that it joins the band chart. A click
   on a channel card plays its newest recording. DSP load is at the very end of the page, in the centre, by the user's choice, a bar for each
-  core (`cores()`: name a core's job there),
+  core (`cores()`: name a core's job there), over the last minute (`Load`: the DSP's 32-bit counts begin again at 0 after 7037 s of work, 3 hours for core 0),
   and one for this PC's processor. Not its temperature: Windows' "Thermal Zone" counter stays
   at 27.9 C under any load here. Recordings
   are one closed list too, in it grouped by channel, newest on top, each closed until clicked, like the FT8, CW, packet, APRS and

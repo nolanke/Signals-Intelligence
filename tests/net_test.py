@@ -1208,6 +1208,24 @@ def expiry():
     return ok
 
 
+def loads():
+    """Core 0 at 64% and core 5 at 40% for 6 hours: right all the time, also when the counts
+    begin again at 0 (core 0 after 3 h, core 5 after 4.9 h); then a change shows within a minute."""
+    import radiolog as R
+    l, ok, turns, was, busy = R.Load(), True, 0, 0, [2 ** 31, 5]
+    for t in range(1, 6 * 3600 + 61):
+        share = (0.64, 0.4) if t <= 6 * 3600 else (0.1, 0.4)
+        busy = [b + s * 625e6 / 1024 for b, s in zip(busy, share)]
+        now = [int(b) & 0xFFFFFFFF for b in busy]
+        turns, was = turns + (now[0] < was), now[0]
+        got = l.add(t, now)
+        if 1 < t <= 6 * 3600:
+            ok &= abs(got[0] - 64) < 0.11 and abs(got[1] - 40) < 0.11
+    ok = ok and turns == 2 and abs(got[0] - 10) < 0.11 and len(l.old) < 70
+    print("Load of the cores while the DSP's counts begin again (%d times): %s" % (turns, "OK" if ok else "WRONG"))
+    return ok
+
+
 def crowd():
     """A station that beacons all day does not push satellite packets or other stations off the page."""
     import tempfile, radiolog as R
