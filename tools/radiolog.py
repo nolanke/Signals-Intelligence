@@ -1103,7 +1103,7 @@ class Log:
             for p in [p for p in self.prints.newest(1000000)[::-1] if interference.direct(p["channel"])]:
                 self.known.add(p)
         self.openings = OpeningLog(folder)
-        self.open, self.counts = {}, collections.Counter()
+        self.open, self.counts, self.early = {}, collections.Counter(), collections.deque(maxlen=60)
         self.work = queue.Queue()
         threading.Thread(target=self._worker, daemon=True).start()
 
@@ -1158,10 +1158,13 @@ class Log:
             t[kind].append(v)
 
     def keyup(self, c, block, *part):
-        """See Radio.keyups(); after the audio of the same time."""
+        """See Radio.keyups(). It can come before the audio of its block: then it waits for the next one."""
+        self.early.append((c, block) + part)
         t = self.open.get(c)
-        if t and c != SSB and t["next"] - len(t["blocks"]) - 1 <= block <= t["next"]:
-            t.setdefault("key", []).append((block,) + part)
+        if t and c != SSB:
+            for p in [p for p in self.early if p[0] == c and t["next"] - len(t["blocks"]) - 1 <= p[1] <= t["next"] + 8]:
+                self.early.remove(p)
+                t.setdefault("key", []).append(p[1:])
 
     def close(self, c):
         t = self.open.pop(c)
@@ -1180,6 +1183,7 @@ class Log:
         return self.known.transmissions(n, entries)
 
     def finish(self):
+        self.early.clear()
         for c in list(self.open):
             self.close(c)
         self.work.join()

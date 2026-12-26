@@ -2196,10 +2196,10 @@ def keyups(link):
             r.data(u[i:i + R.CHUNK])
             if r.seq % 200 == 0:
                 r._drain(r.WINDOW)
+                for v in r.keyups():                    # live they can come before the audio of their block
+                    lg.keyup(*v)
                 for a in r.fetch_audio():
                     lg.add(*a)
-                for v in r.keyups():
-                    lg.keyup(*v)
         r._drain(0)
         r.ask(3, 0, r.session)
         for a in r.fetch_audio():
