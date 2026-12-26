@@ -328,8 +328,8 @@ function caption(r, on) {
 function place(name) { return name === "ISS" ? "aprs" : name.toLowerCase(); }        /* the list of a decoded channel */
 /* In the chart, simplex channels are named only when used: a signal now, or a recording still kept. */
 function quiet(c) { return c.simplex && !c.open && !c.last && c.name !== want; }
-/* The cards: only what was heard in the hours chosen under the waterfall, is on air now or is chosen; a button shows the rest. */
-var allch = false, cards = null;
+/* The cards: only what was heard in the hours chosen under the waterfall, is on air now or is chosen, without those that always are; a button shows the rest. */
+var ALWAYS = /^(APRS|FT8|GB3NGI|PACKET|SSB)$/, allch = false, cards = null;
 try { allch = localStorage.getItem("quiet") === "1"; } catch (e) { }
 function recent(t, h) { return !!t && Date.now() - new Date(t.replace(" ", "T")) < (h || 24) * 3600000; }
 function channels(all, data) {
@@ -337,13 +337,13 @@ function channels(all, data) {
   var d0 = new Date(), today = d0.getFullYear() + "-" + ("0" + (d0.getMonth() + 1)).slice(-2) + "-" + ("0" + d0.getDate()).slice(-2);
   var list = all.map(function (c) { return {name: c.name, mhz: c.mhz, place: c.place, today: c.today, last: c.last, open: c.open}; }).concat(data.map(function (d) {
     return {name: d.name, mhz: d.mhz, place: d.place, today: d.today, last: d.last, note: d.note, go: place(d.name)}; }));
-  var shown = list.filter(function (c) { return allch || c.open || recent(c.last, hours) || c.name === want; }), n = list.filter(function (c) { return !(c.open || recent(c.last, hours) || c.name === want); }).length;
-  $("quiet").hidden = !n; $("quiet").textContent = allch ? "Hide the quiet ones" : "Show " + n + " quiet"; $("quiet").setAttribute("aria-expanded", allch);
+  var due = function (c) { return c.name === want || !ALWAYS.test(c.name) && (c.open || recent(c.last, hours)); }, shown = list.filter(function (c) { return allch || due(c); }), n = list.length - list.filter(due).length;
+  $("quiet").hidden = !n; $("quiet").textContent = allch ? "Show fewer" : "Show " + n + " more"; $("quiet").setAttribute("aria-expanded", allch);
   var html = shown.map(function (c) {
     var last = c.last ? (c.last.slice(0, 10) === today || recent(c.last) ? c.last.slice(11, 16) : c.last.slice(5, 10)) : "";
     return '<button class="chan' + (c.open ? " on" : "") + '" data-ch="' + esc(c.name) + '"' + (c.go ? ' data-go="' + esc(c.go) + '"' : ' aria-pressed="' + (c.name === want) + '"') + ' title="' +
       esc(c.place + (c.last ? ". Last heard " + c.last : "") + (c.today ? ". " + c.today + " today" : "") + (c.note ? ". " + c.note : "")) + '"><i>' + (c.open ? "on air" : last) + '</i><b>' + esc(c.name) + '</b><small>' + fmt(c.mhz, 4) + '</small></button>'; }).join("") ||
-    '<p class="note" style="margin:0">Nothing heard in the last ' + hours + ' hours.</p>';
+    '<p class="note" style="margin:0">Nothing else heard in the last ' + hours + ' hours.</p>';
   if ($("chans").dataset.h === html) return;
   $("chans").dataset.h = html;
   var f = document.activeElement && document.activeElement.dataset.ch;
