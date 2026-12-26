@@ -363,11 +363,14 @@ No `login.json`: no password.
 - Stations, by the user's choice (2026-12-26: weeks of history, a count for each station): `stations.db` in the recordings folder, SQLite, class `Stations`. Transmissions heard directly are kept 90 days,
   stations and their counts for good. One line for each station on the page, its transmissions on a click (`GET /api/transmissions?n=`). `POST /api/station` gives it a callsign or deletes it, as for texts. Callsigns
   in the transcripts are counted for each station (`heard()`), but only the user names a station: they can be the other station's, or in a recording that is played.
-  "Not sure": only the carrier is alike; if it fits two stations it goes to none. Nothing of this for guests, and the database never into the repo.
+  "Not sure": only the carrier is alike; if it fits two stations it goes to the one that comes on alike, or to none. Carriers drift, V17's by 170 Hz in an afternoon: compared is the first
+  transmission of a station and the last sure one of the last 2 hours (`fits()`). Nothing of this for guests, and the database never into the repo.
 - Starts of transmissions, by the user's choice (2026-12-26): `src/keyup.c` on core 0 keeps I and Q, 8 bits with a shift for each block, of every FM channel from the block before its squelch
   opened, 6 blocks, 154 ms: the carrier rises before the squelch opens. `calls.keyup()` makes of them the time from 10 to 90% of the amplitude, and level and frequency every 0.4 ms from 6 ms
   before half of the amplitude to 30 ms after. In the fingerprint (`key`), and I and Q themselves in `stations.db`, table `starts` (as long as the transmission; of repeaters 10 days),
-  for a better comparison later. The channel is 12.5 kHz wide: nothing faster than 0.1 ms can be seen. Not used by `apart()` yet: limits only from live data.
+  for a better comparison later. The channel is 12.5 kHz wide: nothing faster than 0.1 ms can be seen. Two are alike (`rises()`) within 0.6 dB and 150 Hz: 38% of the pairs of
+  one transmitter, 1% of those of two, 14% of the worst pair (385 starts of 8 transmitters, 7 of them repeaters, limits set on one half and tested on the other). So it only chooses between stations with the same carrier;
+  not alike says nothing, for V17's transmitter comes on in 2.8 ms or, one time in four, at once.
 - Weak carriers on the inputs of the repeaters, by the user's choice (2026-12-26): `src/weak.c` on core 0 filters each of the 8 (mode `MON_INPUT`) to 5 kS/s and adds up 8 half-overlapping FFTs of 512: a spectrum
   of 9.8 Hz a step every 0.41 s, one byte a step. `tools/weak.py` decides: a line 3.7 times the noise in two spectra together, that is not usual there (mean of 2 to 3 minutes: the dongle's
   own lines). Noise alone, simulated: about one a week. A pure carrier is found down to some -20 dB in 12.5 kHz, the squelch needs +8. Not taken: a line while a step beside or the mirror image is 25 dB stronger.

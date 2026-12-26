@@ -41,15 +41,29 @@ def tones(a, b):
     return -1 if d > 0.12 else 1 if d <= 0.04 and off > 0.07 else 0, round(d, 2)
 
 
+def rises(a, b):
+    """Do two transmitters come on alike (calls.keyup())? Limits from 385 starts of 8 transmitters, 2026-12-26: 38% of the pairs of one transmitter are, 1% of those of
+    two, but 14% of the worst pair. So it only helps to choose. Not alike says nothing: V17's comes on slowly or at once."""
+    if not a or not b:
+        return False
+    low = -min(18, a["snr"] - 3, b["snr"] - 3)
+    d = [max(x, low) - max(y, low) for x, y in zip(a["level"][7:45], b["level"][7:45])]
+    f = [(x, y) for x, y in zip(a["freq"][16:40], b["freq"][16:40]) if x is not None and y is not None]
+    if len(d) < 38 or len(f) < 16 or sum(v * v for v in d) / len(d) > 0.6 ** 2:
+        return False
+    f = [sum(x - y for x, y in f[i:i + 4]) / 4 for i in range(len(f) - 3)]
+    return sum(v * v for v in f) / len(f) <= 150 ** 2
+
+
 def apart(a, b):
-    """{"hz": between the carriers, "tone": between the tones or None, "why": what else is alike}, or None if they are not alike."""
+    """{"hz": between the carriers, "tone": between the tones or None, "why": what else is alike, "rises": they come on alike}, or None if they are not alike."""
     hz = abs(a["hz"] - b["hz"])
     if hz > FAR:
         return None
     s, (t, d) = settling(a["start"], b["start"]), tones(a["tone"], b["tone"])
     if s < 0 or t < 0 or hz > (FAR if s or t else NEAR):
         return None
-    return {"hz": hz, "tone": d, "why": ["tone"] * (t > 0) + ["start"] * (s > 0)}
+    return {"hz": hz, "tone": d, "why": ["tone"] * (t > 0) + ["start"] * (s > 0), "rises": rises(a.get("key"), b.get("key"))}
 
 
 def best(all):
@@ -60,6 +74,7 @@ class Stations:
     """stations.db: every transmission heard directly, for KEEP_DAYS, and the stations they are put down to, for good. A station has a
     number, which gives its icon on the page, and the callsign only if the user said so: what is heard in the sound can be the other
     station's, or a recording that is played."""
+    DRIFT = 2                                               # hours: how old the last one may be that shows where a carrier has drifted to
     KEEP_DAYS, KEYS = 90, ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum", "key")
 
     def __init__(self, folder):
@@ -105,17 +120,34 @@ class Stations:
         """The marked one nearest to p, as apart() with its time and channel, or None."""
         return best([dict(d, time=m["time"], channel=m["channel"]) for k, m in self.marks.items() if k != (p["time"], p["channel"]) for d in [apart(m, p)] if d])
 
+    def fits(self, p):
+        """[apart() with "n"] of the stations that p can be of. A carrier drifts, V17's by 170 Hz in an afternoon, so p may also be within NEAR of the last
+        one that was surely of the station, unless its tone or start speaks against the first."""
+        cut = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.mktime(time.strptime(p["time"], "%Y-%m-%d %H:%M:%S")) - 3600 * self.DRIFT))
+        last = {r["station"]: json.loads(r["print"]) for r in self.rows("SELECT station, print, max(time) FROM transmissions WHERE sure AND time BETWEEN ? AND ? GROUP BY station", cut, p["time"])}
+        out = []
+        for r in self.rows("SELECT n, print FROM stations"):
+            first, now = json.loads(r["print"]), last.get(r["n"])
+            both = [apart(first, p)]
+            if now and abs(now["hz"] - p["hz"]) <= NEAR and settling(first["start"], p["start"]) >= 0 and tones(first["tone"], p["tone"])[0] >= 0:
+                both.append(apart(now, p))
+            d = best([d for d in both if d])
+            if d:
+                out.append(dict(d, n=r["n"]))
+        return out
+
     def add(self, e):
         """A new transmission, a line of prints.jsonl. Returns (station, sure). If only the carrier is alike it is not sure, and None if that
-        fits two; if nothing is, it is a new station."""
+        fits two and not just one of them comes on alike; if nothing is, it is a new station."""
         p = {k: e.get(k) for k in self.KEYS}
         with self.use() as db:
             old = self.rows("SELECT station, sure FROM transmissions WHERE time = ? AND channel = ?", p["time"], p["channel"])
             if old:
                 return old[0]["station"], bool(old[0]["sure"])
-            all = [dict(d, n=r["n"]) for r in self.rows("SELECT n, print FROM stations") for d in [apart(json.loads(r["print"]), p)] if d]
+            all = self.fits(p)
             good = [d for d in all if d["why"]]
-            n, sure = best(good)["n"] if good else all[0]["n"] if len(all) == 1 else None, bool(good or not all)
+            some = all if len(all) == 1 else [d for d in all if d["rises"]]
+            n, sure = best(good)["n"] if good else some[0]["n"] if len(some) == 1 else None, bool(good or not all)
             if not all:
                 n = db.execute("INSERT INTO stations (first, last, count, print) VALUES (?, ?, 0, ?)", (p["time"], p["time"], json.dumps(p))).lastrowid
             if n:

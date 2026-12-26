@@ -591,7 +591,7 @@ function one() {
       var l = e.like;
       return "<tr><td>" + esc(e.time) + "</td><td>" + esc(e.channel) + (e.id ? ' <button data-listen="' + esc(e.id) + '">' + (hearing === e.id ? "Stop" : "Listen") + "</button>" : "") + '</td><td class="num">' + fmt(e.seconds, 1) + ' s</td><td class="num">' + fmt(e.db, 1) + ' dB</td><td class="num">' + hertz(e.hz) + (e.sure ? "" : " ?") +
         '</td><td class="num">' + (e.tone ? fmt(e.tone, 2) + " Hz" : "") + "</td><td>" + esc(e.calls.join(", ")) + "</td><td>" + (e.marked ? "<b>Marked</b> " : "") + (mayStn ? '<button data-time="' + esc(e.time) + '" data-channel="' + esc(e.channel) + '" data-on="' + (e.marked ? "" : "1") + '">' + (e.marked ? "Take the mark away" : "Mark") + "</button>" : "") +
-        (l ? "<br><small><b>" + (l.why.length ? "Good match with " : "Same carrier only: ") + esc(l.channel) + ", " + esc(l.time) + "</b>, carrier " + l.hz + " Hz apart" + (l.why.length ? ", same " + l.why.join(" and ") : "") + "</small>" : "") + "</td></tr>"; }).join("") + "</tbody></table>" +
+        (l ? "<br><small><b>" + (l.why.length ? "Good match with " : "Same carrier only: ") + esc(l.channel) + ", " + esc(l.time) + "</b>, carrier " + l.hz + " Hz apart" + (l.why.length ? ", same " + l.why.join(" and ") : "") + (l.rises ? ", comes on alike" : "") + "</small>" : "") + "</td></tr>"; }).join("") + "</tbody></table>" +
       (n && mayStn ? '<p><button data-forget="' + n + '">Delete this station</button></p>' : "");
   }).catch(function () { });
 }

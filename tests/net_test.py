@@ -2442,6 +2442,18 @@ def matched():
             bad.append("list")
         if k.forget(1) is None or k.forget(4) or 4 in {s["n"] for s in k.shown()}:
             bad.append("forget")
+        # One that drifts by 25 Hz every 10 minutes stays one, but not after a long pause, nor with another tone, nor by a jump.
+        dr = [dict(p("%02d:%02d:00" % (8 + i // 6, i % 6 * 10), "S22", 5000 + 25 * i, talk(), [95.0, 600]), time="2026-12-28 %02d:%02d:00" % (8 + i // 6, i % 6 * 10)) for i in range(13)]
+        n = k.add(dr[0])[0]
+        if [k.add(e) for e in dr[1:]] != [(n, True)] * 12 or k.add(dict(dr[0], time="2026-12-28 10:05:00", hz=5290, tone=None)) != (n, False) or k.add(dict(dr[0], time="2026-12-28 10:06:00", hz=5300, tone=[94.6, 600]))[0] == n \
+                or k.add(dict(dr[0], time="2026-12-28 10:07:00", hz=5420))[0] == n or k.add(dict(dr[0], time="2026-12-28 13:30:00", hz=5250, tone=[95.0, 600]))[0] == n or k.add(dict(dr[0], time="2026-12-28 13:31:00", hz=5010)) != (n, True):
+            bad.append("drift")
+        # Of two with the same carrier, the one that comes on alike.
+        def key(rise, turn, snr=25):
+            return {"rise": 1.0, "snr": snr, "level": [round(max(-30, min(0, (i - 15) * 6 / rise - 6)) + rnd.gauss(0, 0.2), 1) for i in range(90)], "freq": [None] * 15 + [round(turn * math.exp(-i / 10) + rnd.gauss(0, 60)) for i in range(75)]}
+        one, two = (k.add(dict(p("0%d:00:00" % h, "S22", hz, talk()), key=key(*v))) for h, hz, v in ((1, 8000, (1, 0)), (2, 8080, (6, 900))))
+        if one[0] == two[0] or [k.add(dict(p("03:%s:00" % m, "S22", 8040, talk()), key=v)) for m, v in (("00", key(1, 0)), ("01", key(6, 900)), ("02", key(3, -900)), ("03", None))] != [(one[0], False), (two[0], False), (None, False), (None, False)]:
+            bad.append("comes on alike")
         old = dict(b, time="2026-09-01 10:00:00", hz=3000)          # its transmissions go, it and its count stay
         n = k.add(old)[0]
         k.day = ""
