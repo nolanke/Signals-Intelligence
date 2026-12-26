@@ -92,6 +92,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
   .act { min-width: 0; font-size: 13px; } .act th, .act td { padding-right: 8px; } .freq th:nth-child(4), .freq td:nth-child(4), .freq th:nth-child(7), .freq td:nth-child(7),
   .pkt th:nth-child(3), .pkt td:nth-child(3), .ft8 th:nth-child(6), .ft8 td:nth-child(6), .ft8 th:nth-child(7), .ft8 td:nth-child(7), .ft8 th:nth-child(3), .ft8 td:nth-child(3),
   .cw th:nth-child(3), .cw td:nth-child(3), .cw th:nth-child(5), .cw td:nth-child(5) { display: none; }
+  .osc th:nth-child(5), .osc td:nth-child(5) { display: table-cell; }
 }
 </style>
 </head>
@@ -165,6 +166,11 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <h2 class="grp"><button data-fold="aprs" aria-expanded="false" aria-controls="aprsbox"><i></i>APRS packets on 144.800 MHz and from satellites on 145.825 MHz <span class="sum" id="aprssum"></span></button></h2>
     <div class="fold" id="aprsbox" hidden><p class="note" id="aprsnote" style="margin:0 0 10px" hidden></p><p class="note" id="passes" style="margin:0 0 10px" hidden></p>
     <div class="scroll tall"><table class="act pkt"><thead><tr><th>Time</th><th>From</th><th>To and path</th><th>Heard on</th><th>Content</th></tr></thead><tbody id="pkts"></tbody></table></div></div>
+  </section>
+  <section id="oscar" hidden>
+    <h2 class="grp"><button data-fold="oscar" aria-expanded="false" aria-controls="oscarbox"><i></i>Satellite reports to OscarWatch <span class="sum" id="oscarsum"></span></button></h2>
+    <div class="fold" id="oscarbox" hidden><p class="note" id="oscarnote" style="margin:0 0 10px"></p>
+    <div class="scroll"><table class="act cw osc"><thead><tr><th>Time</th><th>Satellite</th><th>Elevation</th><th>Status</th><th>Report</th></tr></thead><tbody id="oscarrows"></tbody></table></div></div>
   </section>
   <section>
     <h2 class="grp"><button data-fold="act" aria-expanded="false" aria-controls="actbox"><i></i>Active frequencies <span class="sum" id="actsum"></span></button></h2>
@@ -475,6 +481,25 @@ function ft8(p, s) {
   if (p2) t += "Reported to PSK Reporter as " + p2.callsign + " in " + p2.locator + ": " + fmt(p2.sent) + " stations" + (p2.last ? ", last at " + p2.last : "") + (p2.waiting ? ", " + p2.waiting + " waiting" : "") + (p2.error ? ". Not sent: " + p2.error : "") + ".";
   $("ft8note").textContent = t;
 }
+function oscar(p, may) {
+  $("oscar").hidden = !p.on;
+  if (!p.on) return;
+  var n = p.entries.filter(function (e) { return e.state === "waiting"; }).length, sent = p.entries.filter(function (e) { return e.state === "sent"; })[0];
+  $("oscarsum").textContent = (n ? fmt(n) + (n === 1 ? " waits" : " wait") + " for you · " : "") + (sent ? "last sent " + sent.satellite + " " + sent.mode + ", " + when(sent.time) : "none sent yet");
+  $("oscarnote").textContent = (p.auto ? "Sent without a click, one for each mode in a pass." : "Each report waits for your click, for 6 days at most.") + " They are public at oscarwatch.org." + (p.error ? " Problem: " + p.error + "." : "");
+  $("oscarrows").innerHTML = p.entries.map(function (e) {
+    var id = ' data-id="' + esc(e.id) + '"';
+    return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.satellite) + '</b></td><td>' + fmt(e.elevation) + '°</td><td>' + esc(e.mode) + (e.status === "on" ? ": On" : ": Telemetry only") + '</td><td>' +
+      (e.state === "waiting" && may ? '<button class="times" data-send="1"' + id + '>Send</button> <button class="times"' + id + '>Discard</button>' : e.state === "ready" ? "being sent" : esc(e.state) + (e.why ? ": " + esc(e.why) : "")) + '</td></tr>'; }).join("") ||
+    '<tr><td colspan="5"><small>No satellite to report yet.</small></td></tr>';
+}
+$("oscarrows").onclick = function (e) {
+  var b = e.target.closest("button"), send = b && !!b.dataset.send;
+  if (!b) return;
+  b.disabled = true;
+  fetch("/api/oscar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: b.dataset.id, send: send})}).then(function (r) {
+    return r.json().then(function (d) { if (!r.ok) throw Error(d.error); b.parentNode.textContent = send ? "being sent" : "discarded"; }); }).catch(function (x) { b.disabled = false; $("oscarnote").textContent = x.message; });
+};
 function msk(p) {
   sum("msk", p.entries);
   latest("msk", p.entries);
@@ -591,7 +616,7 @@ function play(id, at) {
 function poll() {
   clearTimeout(timer);
   var t = turn;
-  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk")]).then(function (x) {
+  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar")]).then(function (x) {
     if (t !== turn) return;
     var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
     missed = 0;
@@ -611,7 +636,7 @@ function poll() {
     var data = x[2].data.map(function (d) { return {name: d[0], mhz: d[1], place: d[2], last: (lists[d[0]].entries[0] || {}).time, today: lists[d[0]].entries.filter(function (e) { return e.time.slice(0, 10) === today; }).length}; });
     data.forEach(function (d) { if (d.name === "ISS") d.note = nextPass(x[6]); });
     channels(r.channels, data);
-    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); msk(x[10]);
+    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); msk(x[10]); oscar(x[11], r.edit);
     $("title").textContent = "Recordings" + (want ? " on " + want : ""); $("all").hidden = !want;
     var m = x[1].mentions, ml = x[1].mail;
     $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);

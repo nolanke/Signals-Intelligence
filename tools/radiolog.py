@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aprsis, beacon, dsplink as L, mentions, packetmap, sstv
+import aprsis, beacon, dsplink as L, mentions, oscarwatch, packetmap, sstv
 import pskreporter as P
 import training
 from isspass import place
@@ -777,7 +777,7 @@ class Packets(Records):
 
     def __init__(self, folder=FOLDER):
         Records.__init__(self, folder)
-        self.gate = aprsis.Gate(aprsis.station(folder))
+        self.gate, self.oscar = aprsis.Gate(aprsis.station(folder)), oscarwatch.Reports(folder)
 
     def add(self, frame, ch=0, now=None):
         now = now or time.time()
@@ -785,6 +785,8 @@ class Packets(Records):
         head, _, info = L.text(frame).partition(":")
         src, _, path = head.partition(">")
         self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "mhz": PACKETS[ch][1], "from": src, "path": path, "info": info}, now)
+        if PACKETS[ch] == ISS:
+            self.oscar.packet(src, path.partition(",")[2], now)
 
     def shown(self):
         """For the page: (packets, newest first; stations of 144.800). A station that beacons all
@@ -1180,6 +1182,7 @@ class Log:
                 with open(picture(os.path.join(self.folder, rel), i + 1), "wb") as f:
                     f.write(sstv.png(p["w"], p["h"], rgb))
                 e["pictures"].append(dict(p, time=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"] + p["at"]))))
+                self.packets.oscar.picture(name, p, t["start"] + p["at"])
             self.counts["pictures"] += len(found)
         if t.get("ctcss"):
             e["ctcss"] = t["ctcss"]

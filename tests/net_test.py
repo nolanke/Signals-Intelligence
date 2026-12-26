@@ -1045,7 +1045,8 @@ def iss_passes():
         ok &= len(P.Passes(d, get).state(1798168300)["passes"]) >= 4    # kept on disk; one going on is included
         bad = P.Passes(d, lambda: get("<html>busy</html>"))
         ok &= bad.refresh(day + P.EVERY + 1) == P.RETRY and bool(bad.error) and len(bad.state(day)["passes"]) == 5
-        ok &= bad.state(day + 20 * 86400)["passes"] == []   # too old an orbit
+        ok &= bad.state(day + 20 * 86400)["passes"] == [] and bad.up(day + 20 * 86400) is None and none.up(day) is None     # too old an orbit
+        ok &= all(abs(p.up(g["top"]) - g["max"]) <= 0.51 and abs(p.up(g["start"])) < 0.1 and p.up(g["start"] - 60) < 0 for g in got)
         ok &= not P.tle_ok(a[:-1] + "8", b)
         # SONATE-2, also against the two libraries; its orbit is not taken for the ISS, nor the other way round.
         a2 = "1 59112U 24043Q   26358.42278226  .00075032  00000+0  39163-3 0  9999"
@@ -1280,6 +1281,9 @@ def password():
         check("may correct", [b'"edit": true' in ask("/api/status", **k)[1] for k in (dict(cookie=cookie), dict(cookie=cookie, via="192.168.0.7"), dict(port=out, cookie=guest))] == [True, False, False])
         check("text here", [ask("/api/text", "POST", b, cookie=cookie)[0] for b in ('{"id":"../x","text":"y"}', "[]", "", '{"id":1,"text":"y"}')] == [409, 400, 400, 400])
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
+        check("satellite reports", [ask("/api/oscar", "POST", b, **k)[0] for b, k in (('{"id":"x","send":true}', dict(port=out, cookie=guest)), ('{"id":"x","send":true}', dict(cookie=cookie, via="100.64.0.9")),
+                                    ('{"id":"x","send":true}', {}), ('{"id":"x","send":true}', dict(cookie=cookie)), ('{"id":"x","send":1}', dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
+              and json.loads(ask("/api/oscar", port=out, cookie=guest)[1]) == {"on": False, "entries": []})
         check("guest at home", ask("/api/status", cookie=guest)[0] == 401 and ask("/login", "POST", "password=for+all+the+world")[0] == 403)
         until, sign = cookie[8:].split(".")
         for c in ("monitor=%d.%s" % (int(until) + 1, sign), "monitor=1." + sign, "monitor=" + until, "monitor=.", "monitor=x." + sign, cookie[:-1]):
@@ -1359,6 +1363,85 @@ def expiry():
         ok = (left == lines[1:] and [e["id"] for e in lg.entries] == ["new", "today", "bad"]
               and sorted(os.listdir(folder)) == ["log.jsonl", "new", "note.txt", "today"] and os.path.exists(outside))
     print("Recordings over 10 days old deleted, the rest kept: %s" % ("OK" if ok else "WRONG"))
+    return ok
+
+
+def oscar():
+    """Satellite reports, against a server of our own on this PC. Nothing is sent to OscarWatch."""
+    import http.server, json, tempfile, threading, mentions, oscarwatch as O, radiolog as R
+
+    def frame(names, used=()):
+        b = b""
+        for i, c in enumerate(names):                       # to, from, via ...
+            b += bytes(ord(x) << 1 for x in c.ljust(6)) + bytes([0x60 | (0x80 if i in used else 0) | (i == len(names) - 1)])
+        return b + b"\x03\xf0=x"
+    got, code = [], [201]
+
+    class S(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append((self.path, self.headers["Authorization"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            self.send_response(code[0])
+            if code[0] == 302:
+                self.send_header("Location", "/other")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def do_GET(self):                                   # only if a redirect was followed
+            got.append(self.path)
+            self.send_error(500)
+
+        def log_message(self, *a):
+            pass
+    t0 = 1798268400                                         # 2026-12-26 07:00:00 UTC
+    with tempfile.TemporaryDirectory() as d, http.server.HTTPServer(("127.0.0.1", 0), S) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        k, height = R.Packets(d), {"ISS": 20, "SONATE-2": 20}
+        o = k.oscar
+        o.url = "http://127.0.0.1:%d/api/v1/" % srv.server_port
+        o.up = {s: (lambda at, s=s: height[s]) for s in height}
+        relayed = frame(["CQ", "EI0AA", "RS0ISS"], {2})
+        k.add(relayed, 1, t0)
+        ok = o.state() == {"on": False, "auto": False, "error": None, "entries": []}      # no token: off
+        mentions._write(o.conf, {"token": mentions.protect("7|secret")})
+        k.add(relayed, 0, t0)                               # 144.800 MHz
+        k.add(frame(["CQ", "EI0AA", "RS0ISS"]), 1, t0)      # only asks for it, not repeated
+        k.add(frame(["CQ", "EI0AA", "EI0DG"], {2}), 1, t0)  # another repeater
+        k.add(b"\x96" * 42, 1, t0)                          # no addresses
+        height["ISS"] = -1
+        k.add(relayed, 1, t0)                               # below the horizon
+        height["ISS"] = None
+        k.add(relayed, 1, t0)                               # not known
+        height["ISS"] = 20
+        ok &= o.state()["entries"] == []
+        k.add(frame(["CQ", "RS0ISS"]), 1, t0)               # its own beacon ...
+        ok &= [(e["mode"], e["status"], e["state"]) for e in o.state()["entries"]] == [("Packet", "telemetry_only", "waiting")]
+        for i in range(3):
+            k.add(relayed, 1, t0 + 60 + i)                  # ... then the relay: one report, the better one
+        k.add(frame(["CQ", "RS0ISS"]), 1, t0 + 90)
+        good = {"sync": 95, "h": 200}
+        for c, p in (("SSTV", good), ("CSS", good), ("ISS-V", {"sync": 20, "h": 200}), ("ISS-V", {"sync": 95, "h": 9}), ("ISS-V", good), ("ISS-V", good), ("SONATE", good)):
+            o.picture(c, p, t0 + 120)
+        e = o.state()["entries"]
+        ok &= [(x["satellite"], x["mode"], x["status"], x["state"]) for x in e] == [
+            ("SONATE-2", "SSTV", "on", "waiting"), ("ISS", "SSTV (VHF)", "on", "waiting"), ("ISS", "Packet", "on", "waiting")]
+        ok &= o.step(t0 + 200) == 60 and got == []          # nothing leaves without the click
+        ok &= o.decide(e[2]["id"], True) is None and o.decide(e[0]["id"], False) is None and bool(o.decide(e[0]["id"], True))
+        ok &= o.step(t0 + 200) == 2 and o.step(t0 + 200) == 60 and got == [("/api/v1/satellite-status/reports", "Bearer 7|secret", {
+            "satellite": "ISS", "mode": "Packet", "status": "on", "observed_at": "2026-12-26T07:01:00Z", "client": O.CLIENT})]
+        # Without the click; a day later is another pass. Faults: said, and tried again, but not what they refuse.
+        mentions._write(o.conf, {"token": mentions.protect("7|secret"), "auto": True})
+        k.add(frame(["CQ", "EI0AA", "DP0SNX"], {2}), 1, t0 + 86400)
+        for c, wait, word in ((302, 600, "302"), (500, 600, "500"), (401, 3600, "token"), (403, 3600, "gridsquare")):
+            code[0] = c
+            ok &= o.step(t0 + 86500) == wait and word in o.state()["error"] and o.state()["entries"][0]["state"] == "ready"
+        code[0] = 422
+        ok &= o.step(t0 + 86500) == 2 and o.state()["entries"][0]["state"] == "refused" and len(got) == 6 and "/other" not in got
+        k.add(relayed, 1, t0 + 86400)
+        ok &= o.step(t0 + 9 * 86400) == 60 and len(got) == 6 and {x["state"] for x in o.state()["entries"]} == {"too old", "refused", "sent", "discarded"}
+        ok &= "secret" not in json.dumps(o.state()) + open(o.conf).read()
+        srv.shutdown()
+    print("Satellite reports to OscarWatch, only what was heard, one in a pass, after the click: %s" % ("OK" if ok else "WRONG"))
     return ok
 
 

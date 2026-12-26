@@ -95,6 +95,7 @@ compiler is missing, say so; do not report that build as passing.
 - `tests/il2p_model.py` - IL2P written from its specification, not from `qpsk.c`; gives the
   specification's three examples exactly
 - `tools/aprsis.py` - passes APRS packets heard on to APRS-IS (aprs.fi)
+- `tools/oscarwatch.py` - reports satellites heard to OscarWatch
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
 - `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
 - `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
@@ -306,6 +307,11 @@ No `login.json`: no password.
   mains hum is not taken for 151.4. 100, 180, 200 and 250 Hz of hum would be. It goes with its recording (`"ctcss"` in log.jsonl), to guests too.
   PC trial: all 50 tones at 300 Hz and more under voice, 2 of 450 missed in 3 s; none found in 20 minutes of voice and noise.
   Repeaters here send one: older recordings have 77.0 on RV50, RV56 and RV62, 67.0 on RV52, 110.9 on RV59, 123.0 on RV60, 88.5 on V17.
+- OscarWatch: `tools/oscarwatch.py` reports the ISS (packets, SSTV) and SONATE-2 (the same) to oscarwatch.org, by the user's choice (2026-12-26). Off
+  without a token (`--setup`; encrypted in `oscarwatch.json` in the recordings folder). Only what was heard, never "off": a relayed packet
+  is "on", a beacon "telemetry only", a picture with sync "on"; only with the satellite above the horizon, one a pass and mode. Each waits for
+  the user's click on the page, unless `--auto on`, which the user chose (2026-12-26). Callsign and locator are the account's. They have no SSTV entry for the Chinese Space
+  Station. Guests do not see the section. OscarWatch passes reports on to AMSAT, a setting of the account.
 - APRS-IS: `tools/aprsis.py` passes the packets of 144.800 and 145.825 on to euro.aprs2.net, and so to
   aprs.fi, by the user's choice (2026-12-26). On only with `"aprsis"` (callsign, passcode, lat, lon) in `station.json`;
   never put these in the repository. Receive only (`qAO`); not passed on: TCPIP, TCPXX, NOGATE, RFONLY, queries, third-party
@@ -555,6 +561,7 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - [x] Page opened from an external location, 2026-12-24, says the user
 - [x] APRS-IS takes the login and a packet heard live, 2026-12-26 01:16: EI2LLP
 - [ ] A packet passed on by us seen on aprs.fi
+- [ ] A satellite reported to OscarWatch (tested only against a server of our own)
 - [x] CTCSS on core 3 of the board, 2026-12-26: three synthetic tones under voice, same as the PC, and none from hum
 - [x] MSK144 on core 3 of the board, 2026-12-26: three pings recorded off the air (WSJT-X's samples) and three synthetic, same as the PC
 - [ ] MSK144 on 144.360 decoded off the air

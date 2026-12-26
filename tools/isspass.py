@@ -240,6 +240,12 @@ class Passes:
                 return
             time.sleep(max(1, wait))
 
+    def up(self, when):
+        """Elevation in degrees, negative below the horizon; None if it is not known."""
+        with self.lock:
+            o = self.orbit
+        return look(o, *self.where, when)[0] if self.where and o and abs(when - o.epoch) < OLD else None
+
     def state(self, now=None):
         now = now or time.time()
         with self.lock:

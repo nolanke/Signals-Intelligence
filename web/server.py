@@ -316,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"entries": log.beacon.recent(), "offset": log.beacon.offset()})
         elif u.path == "/api/qpsk":                         # newest first
             self.send(200, {"entries": log.qpsk.newest(200), "report": log.qpsk.reporter.state()})
+        elif u.path == "/api/oscar":                        # reports to OscarWatch; not for guests
+            self.send(200, {"on": False, "entries": []} if self.public else log.packets.oscar.state())
         elif u.path == "/api/iss":                          # passes in the next 24 hours
             self.send(200, dict(iss.state(), sonate=sonate.state()))
         elif u.path == "/api/activity":                     # lowest frequency first
@@ -359,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.door.allowed(self.headers.get("Cookie")):
             return self.send(401, {"error": "log in first"})
         here = not self.public and self.peer() == "127.0.0.1"
-        if not (here or u.path == "/api/text" and self.may_edit()):
+        if not (here or u.path in ("/api/text", "/api/oscar") and self.may_edit()):
             return self.send(403, {"error": "Only the PC with the dongle can start or stop, and only the home network can correct."})
         origin = self.headers.get("Origin")
         if origin and origin not in (("http://%s:%d" % (HOST, PORT), "http://localhost:%d" % PORT) if here else ("http://" + (self.headers.get("Host") or ""),)):
@@ -383,6 +385,17 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, KeyError, TypeError):
                 return self.send(400, {"error": "bad request"})
             err = texts.edit(key, text) if texts else "No texts."
+            return self.send(409, {"error": err}) if err else self.send(200, {"saved": True})
+        if u.path == "/api/oscar":                          # {"id", "send"}: the click on a report that waits
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                d = json.loads(self.rfile.read(n)) if 0 < n <= 1000 else None
+                key, send = d["id"], d["send"]
+                if not isinstance(key, str) or not isinstance(send, bool):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.send(400, {"error": "bad request"})
+            err = log.packets.oscar.decide(key, send)
             return self.send(409, {"error": err}) if err else self.send(200, {"saved": True})
         if u.path == "/api/stop":
             with lock:
@@ -448,6 +461,8 @@ if __name__ == "__main__":
     threading.Thread(target=mail.run, daemon=True).start()
     threading.Thread(target=iss.run, daemon=True).start()
     threading.Thread(target=sonate.run, daemon=True).start()
+    log.packets.oscar.up = {"ISS": iss.up, "SONATE-2": sonate.up}
+    threading.Thread(target=log.packets.oscar.run, daemon=True).start()
     if not o.no_start:
         start(o.gain)
     print("Serving http://%s:%d  (Ctrl+C to stop)" % (HOST, PORT), flush=True)
