@@ -183,8 +183,8 @@ No `login.json`: no password.
   strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
 - `GET /api/export?from=&to=&channel=&note=[&count=1]` - ZIP for evidence or reports
   (`tools/export.py`): report, WAV files, tables, SHA-256 sums. Not for guests
-- `GET /api/beacon` - GB3NGI every 2 minutes of the last 24 hours, newest first: heard, dB in 500 Hz, Hz off; `jt65`: its message, null: not decoded; `meteors`: how many, null: not looked for (both not for guests)
-- `GET /api/meteors` - newest 200, `day`: how many in 24 hours, `minutes` of plain carrier in them, `hour`: meteors an hour, null under 60 minutes. Not for guests
+- `GET /api/beacon` - GB3NGI every 2 minutes of the last 24 hours, newest first: heard, dB in 500 Hz, Hz off; `jt65`: its message, null: not decoded; `meteors`: how many, null: not looked for. Guests see both, by the user's choice (2026-12-26)
+- `GET /api/meteors` - newest 200, `day`: how many in 24 hours, `minutes` of plain carrier in them, `hour`: meteors an hour, null under 60 minutes. Guests see it, by the user's choice (2026-12-26)
 - `GET /api/pictures` - newest 100 SSTV pictures; `GET /api/picture?id=&n=` - one as PNG
 - `GET /api/iss` - ISS passes of 10 degrees or more in the next 24 hours; `sonate`: those of SONATE-2
 - `GET /api/audio?id=` - the WAV file, with byte ranges

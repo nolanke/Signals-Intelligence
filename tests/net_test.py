@@ -1500,8 +1500,8 @@ def password():
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
         check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening", "aircraft")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"], ["entries"]])
         shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
-        check("JT65 not for guests", [["jt65" in e or "meteors" in e for e in json.loads(ask("/api/beacon", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [[True], [False]])
-        check("meteors not for guests", [json.loads(ask("/api/meteors", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
+        check("JT65 for guests too", [["jt65" in e or "meteors" in e for e in json.loads(ask("/api/beacon", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [[True], [True]])
+        check("meteors for guests too", [json.loads(ask("/api/meteors", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, True])
         check("carriers not for guests", [json.loads(ask("/api/carriers", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
         check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
         shown = [{k for e in json.loads(ask("/api/log", **k)[1])["entries"] for k in e} & {"ctcss", "dtmf", "dcs", "carrier"} for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
