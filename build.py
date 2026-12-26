@@ -625,7 +625,7 @@ def net_test():
     if run(host_cc() + ["-std=c89", "-Wall", "-Wextra", "-pedantic", "-Werror", "-O1", "-Isrc",
                         "tests/net_host.c", "src/net.c", "src/netapp.c", "src/ddc.c", "src/aprs.c",
                         "src/monitor.c", "src/packet.c", "src/rxlink.c", "src/share.c",
-                        "src/cwrx.c", "src/cw.c", "src/tone.c", "src/mk144.c", "src/ssb.c", "src/qpsk.c", "src/kernels.c"] + objs + ["-o", exe]):
+                        "src/cwrx.c", "src/cw.c", "src/tone.c", "src/mk144.c", "src/ssb.c", "src/qpsk.c", "src/wspr.c", "src/wsprx.c", "src/kernels.c"] + objs + ["-o", exe]):
         sys.exit("PC build failed")
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import net_test as T
@@ -638,6 +638,7 @@ def net_test():
     ok &= T.ident()
     ok &= T.active()
     ok &= T.slot_clock()
+    ok &= T.wspr_text() and T.wspr_net()
     ok &= T.iss_passes()
     ok &= T.irts()
     ok &= T.password()
@@ -661,6 +662,7 @@ def net_test():
             ok &= T.msk(h)
             ok &= T.ssb(h)
             ok &= T.qpsk(h)
+            ok &= T.wspr(h)
         h.close()
     print("NET TEST PASSED" if ok else "NET TEST FAILED")
     sys.exit(0 if ok else 1)
@@ -675,7 +677,7 @@ def net_dsp():
                   "third_party/ft8_lib/ft8/message.c", "third_party/ft8_lib/ft8/text.c"], "link/c6472_core3.cmd",
          ["--c99", "--include_path=third_party/ft8_lib"])
     cl6x("ssb", ["src/ssb_main.c", "src/ssb.c", "src/share.c"], "link/c6472_rx.cmd")
-    cl6x("qpsk", ["src/qpsk_main.c", "src/qpsk.c", "src/aprs.c", "src/share.c"], "link/c6472_rx.cmd")
+    cl6x("qpsk", ["src/qpsk_main.c", "src/qpsk.c", "src/aprs.c", "src/wsprx.c", "src/wspr.c", "src/share.c"], "link/c6472_core5.cmd")
     cl6x("ft8", ["src/ft8_main.c", "src/ft8.c", "src/ft8fine.c", "src/share.c"] + FT_LIB, "link/c6472_rx.cmd",
          ["--c99", "--include_path=third_party/ft8_lib"])
 
@@ -697,6 +699,7 @@ def net_board():
     ok &= T.msk(T.L.UdpLink())
     ok &= T.ssb(T.L.UdpLink())
     ok &= T.qpsk(T.L.UdpLink())
+    ok &= T.wspr(T.L.UdpLink())
     print("BOARD NET TEST PASSED" if ok else "BOARD NET TEST FAILED")
     sys.exit(0 if ok else 1)
 

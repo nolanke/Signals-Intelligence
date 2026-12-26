@@ -92,7 +92,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
   .act { min-width: 0; font-size: 13px; } .act th, .act td { padding-right: 8px; } .freq th:nth-child(4), .freq td:nth-child(4), .freq th:nth-child(7), .freq td:nth-child(7),
   .pkt th:nth-child(3), .pkt td:nth-child(3), .ft8 th:nth-child(6), .ft8 td:nth-child(6), .ft8 th:nth-child(7), .ft8 td:nth-child(7), .ft8 th:nth-child(3), .ft8 td:nth-child(3),
   .cw th:nth-child(3), .cw td:nth-child(3), .cw th:nth-child(5), .cw td:nth-child(5) { display: none; }
-  .osc th:nth-child(5), .osc td:nth-child(5) { display: table-cell; }
+  .osc th:nth-child(5), .osc td:nth-child(5) { display: table-cell; } .wspr th:nth-child(n+6), .wspr td:nth-child(n+6) { display: none; }
 }
 </style>
 </head>
@@ -142,6 +142,11 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <div class="fold" id="ft8box" hidden><p class="note" id="ft8note" style="margin:0 0 10px"></p>
     <div class="scroll tall"><table class="act ft8"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Locator</th><th class="num">Strength</th>
       <th class="num">Tone</th><th class="num">Late by</th><th>Message</th></tr></thead><tbody id="ft8rows"></tbody></table></div></div>
+  </section>
+  <section id="wspr">
+    <h2 class="grp"><button data-fold="wspr" aria-expanded="false" aria-controls="wsprbox"><i></i>WSPR on 144.4905 MHz <span class="sum" id="wsprsum"></span></button></h2>
+    <div class="fold" id="wsprbox" hidden><p class="note" id="wsprnote" style="margin:0 0 10px"></p>
+    <div class="scroll tall"><table class="act osc wspr"><thead><tr><th>Time</th><th>From</th><th>Locator</th><th class="num">Strength</th><th class="num">Its power</th><th class="num">MHz</th><th class="num">Drift</th></tr></thead><tbody id="wsprrows"></tbody></table></div></div>
   </section>
   <section id="msk">
     <h2 class="grp"><button data-fold="msk" aria-expanded="false" aria-controls="mskbox"><i></i>MSK144 meteor scatter on 144.360 MHz <span class="sum" id="msksum"></span></button></h2>
@@ -416,7 +421,7 @@ function getWater() {
 }
 function pick(i) {                                          /* a click in the chart or the waterfall */
   var s = steps[i]; if (!s) return;
-  if (s.c && !/^(APRS|ISS|FT8|MSK144|CW|PACKET)$/.test(s.c.name)) { sel = null; choose(s.c.name, !!s.on); return; }
+  if (s.c && !/^(APRS|ISS|FT8|MSK144|WSPR|CW|PACKET)$/.test(s.c.name)) { sel = null; choose(s.c.name, !!s.on); return; }
   if (want) { want = ""; show(); }
   sel = sel !== null && Math.abs(sel - s.mhz) < 0.001 ? null : s.mhz; poll();
   if (s.c && sel !== null) go(place(s.c.name));
@@ -500,6 +505,18 @@ $("oscarrows").onclick = function (e) {
   fetch("/api/oscar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: b.dataset.id, send: send})}).then(function (r) {
     return r.json().then(function (d) { if (!r.ok) throw Error(d.error); b.parentNode.textContent = send ? "being sent" : "discarded"; }); }).catch(function (x) { b.disabled = false; $("oscarnote").textContent = x.message; });
 };
+function wspr(p) {
+  sum("wspr", p.entries);
+  latest("wspr", p.entries);
+  var n = p.report;
+  $("wsprnote").textContent = "Beacons of low power that send for 2 minutes, to show how far 2 m reaches." + (n ? " Reported to WSPRnet as " + n.callsign + ", " + n.locator + ": " + fmt(n.sent) + " since the start" + (n.last ? ", last at " + n.last : "") + (n.waiting ? ", " + fmt(n.waiting) + " waiting" : "") + "." + (n.error ? " " + n.error : "") : "");
+  if (p.furthest) $("wsprsum").textContent += " · furthest " + p.furthest.call + ", " + p.furthest.grid + ", " + fmt(p.furthest.km) + " km";
+  $("wsprrows").innerHTML = p.entries.map(function (e) {
+    return '<tr><td>' + esc(e.time) + '</td><td>' + (e.from ? '<b>' + esc(e.from) + '</b>' : '<small>not known yet</small>') + '</td><td>' + esc(e.grid) + '</td><td class="num">' + fmt(e.snr) + ' dB</td><td class="num">' +
+      watts(e.dbm) + '</td><td class="num">' + (144.4905 + e.hz / 1e6).toFixed(6) + '</td><td class="num">' + fmt(Math.round(e.drift)) + ' Hz/min</td></tr>'; }).join("") ||
+    '<tr><td colspan="7"><small>No WSPR decoded yet.</small></td></tr>';
+}
+function watts(dbm) { var w = Math.pow(10, dbm / 10 - 3); return w < 1 ? Math.round(w * 1000) + " mW" : (w < 10 ? Math.round(w * 10) / 10 : Math.round(w)) + " W"; }
 function msk(p) {
   sum("msk", p.entries);
   latest("msk", p.entries);
@@ -572,7 +589,7 @@ function latest(k, list) {                                  /* who was heard las
   if (who) $(k + "sum").textContent += " · most recent " + who.from;
 }
 /* A small bar for each DSP core: how much of its time is used. */
-var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW, CTCSS tones and MSK144", "SSB, tuned by itself", "3600 baud packets"];
+var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW, CTCSS tones and MSK144", "SSB, tuned by itself", "3600 baud packets and WSPR"];
 function cores(s, c) {                                      /* c: load of the PC, null: not known yet, false: not told */
   var v = [s.load].concat(s.loads || []), t = s.load === undefined ? [] : CORES.map(function (d, i) {
     return "Core " + i + ", " + d + ": " + (v[i] === undefined ? "idle" : v[i] < 1 ? "under 1%" : fmt(v[i]) + "%"); });
@@ -616,7 +633,7 @@ function play(id, at) {
 function poll() {
   clearTimeout(timer);
   var t = turn;
-  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar")]).then(function (x) {
+  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar"), get("/api/wspr")]).then(function (x) {
     if (t !== turn) return;
     var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
     missed = 0;
@@ -632,11 +649,11 @@ function poll() {
     $("kpis").innerHTML = [[live.length ? live.map(function (k) { return esc(k.name); }).join(", ") : "None", "signals now"], [fmt(r.today), "recordings today"]].concat(typeof r.hits === "number" ? [[fmt(r.hits), "watch list hits in 24 hours"]] : []).map(function (k) {
         return '<div class="kpi"><b>' + k[0] + '</b><span>' + k[1] + '</span></div>'; }).join("");
     var on = function (iss) { return {entries: x[3].entries.filter(function (e) { return (e.mhz === 145.825) === iss; })}; };
-    var lists = {APRS: on(false), ISS: on(true), FT8: x[4], MSK144: x[10], CW: x[5], PACKET: x[7], GB3NGI: {entries: x[9].entries.filter(function (e) { return e.heard; })}}, d0 = new Date(), today = d0.getFullYear() + "-" + ("0" + (d0.getMonth() + 1)).slice(-2) + "-" + ("0" + d0.getDate()).slice(-2);
+    var lists = {APRS: on(false), ISS: on(true), FT8: x[4], MSK144: x[10], WSPR: x[12], CW: x[5], PACKET: x[7], GB3NGI: {entries: x[9].entries.filter(function (e) { return e.heard; })}}, d0 = new Date(), today = d0.getFullYear() + "-" + ("0" + (d0.getMonth() + 1)).slice(-2) + "-" + ("0" + d0.getDate()).slice(-2);
     var data = x[2].data.map(function (d) { return {name: d[0], mhz: d[1], place: d[2], last: (lists[d[0]].entries[0] || {}).time, today: lists[d[0]].entries.filter(function (e) { return e.time.slice(0, 10) === today; }).length}; });
     data.forEach(function (d) { if (d.name === "ISS") d.note = nextPass(x[6]); });
     channels(r.channels, data);
-    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); msk(x[10]); oscar(x[11], r.edit);
+    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); msk(x[10]); wspr(x[12]); oscar(x[11], r.edit);
     $("title").textContent = "Recordings" + (want ? " on " + want : ""); $("all").hidden = !want;
     var m = x[1].mentions, ml = x[1].mail;
     $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);

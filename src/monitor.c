@@ -258,7 +258,7 @@ static void block(void)
         if (g_mon_level[c].mode == MON_CW) { rx_send(3, m_iq[c], m_block); continue; }
         if (g_mon_level[c].mode == MON_QPSK) { rx_send(5, m_iq[c], m_block); continue; }
         if (g_mon_level[c].mode == MON_MSK) { rx_send(RX_MSK, m_iq[c], m_block); continue; }
-        if (g_mon_level[c].mode == MON_BEACON) { beacon(c); continue; }
+        if (g_mon_level[c].mode == MON_BEACON) { rx_send(RX_WP, m_iq[c], m_block); beacon(c); continue; }
         if (sig[c] && !m_hang[c]) {
             if (fresh >= CROWD) sig[c] = 0;
             else for (k = 0; k < MON_ATAPS - 2; k++) m_fm[m_row[c]][k] = 0;

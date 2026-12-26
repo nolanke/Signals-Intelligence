@@ -40,7 +40,7 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
   `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings and those without words, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
-  the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, ISS passes, the watch list and callsigns, and
+  the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), ISS passes, the watch list and callsigns, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
 - `py -3.13 build.py sstv` - `build/sstv_rx.exe`, the picture decoder for this PC. Needs a C++ compiler (made from
   `CC`; Zig's works). Without it, or after `clean`, sound is recorded but no pictures; net-test builds it too
@@ -89,12 +89,13 @@ compiler is missing, say so; do not report that build as passing.
   12.5 kS/s audio. Runs on core 0. The intrinsics and the plain C must give the
   same audio hash on PC and board
 - `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/tone.c`, `src/mkrx.c`, `src/mk144.c`, `src/cwrx_main.c` - core 3;
-  `src/ssb.c`, `src/ssb_main.c` - core 4; `src/qpsk.c`, `src/qpsk_main.c` - core 5.
+  `src/ssb.c`, `src/ssb_main.c` - core 4; `src/qpsk.c`, `src/wspr.c`, `src/wsprx.c`, `src/qpsk_main.c` - core 5.
   `src/share.c` - records between cores; `src/rxlink.[ch]` - what passes between core 0
-  and these four, at fixed addresses (`link/c6472.cmd`, `link/c6472_rx.cmd`, core 3: `link/c6472_core3.cmd`). `src/ftcalls.h` - callsigns behind the hashes of FT8 and MSK144
+  and these four, at fixed addresses (`link/c6472.cmd`, `link/c6472_rx.cmd`, core 3: `link/c6472_core3.cmd`, core 5: `link/c6472_core5.cmd`). `src/ftcalls.h` - callsigns behind the hashes of FT8 and MSK144
 - `tests/il2p_model.py` - IL2P written from its specification, not from `qpsk.c`; gives the
   specification's three examples exactly
 - `tools/aprsis.py` - passes APRS packets heard on to APRS-IS (aprs.fi)
+- `tools/wspr.py` - what the 50 bits of a WSPR message say; `tools/wsprnet.py` - reports the stations to WSPRnet
 - `tools/oscarwatch.py` - reports satellites heard to OscarWatch
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
 - `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
@@ -169,6 +170,7 @@ No `login.json`: no password.
 - `GET /api/packets` - APRS packets: newest 100 from satellites, newest 20 of each station on 144.800, and `stations` with their counts
   (one that beacons all day had pushed the first satellite packets off the list, 2026-12-25); `/api/ft8`, `/api/cw` - newest 200;
   `furthest`: the most distant FT8 station of the 10 days, km between locator squares
+- `GET /api/wspr` - newest 200, `furthest`, `report`: state of the reports to WSPRnet
 - `GET /api/qpsk` - newest 200 packets of 144.950; `report`: state of the packet map reports
 - `GET /api/waterfall` - which step was active in each 10 minutes of the last 24 hours, how
   strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
@@ -267,7 +269,7 @@ No `login.json`: no password.
   libraries (not needed to run). Orbits from celestrak.org every day (6 hours after
   a failure), by the user's choice; kept in `iss.json` and `sonate.json`. SONATE-2 is at about 330 km and sinking (2026-12-25): when it is gone, take it out. The locator comes from `station.json` and is never sent.
 - FT8, 144.174 MHz USB, audio 200-3000 Hz: core 2. The PC tells the DSP where the UTC
-  15 s periods start (`SlotClock`: the smallest delay of the samples), so this PC's clock
+  2 minutes start, for the 15 s periods and WSPR (`SlotClock`: the smallest delay of the samples), so this PC's clock
   must be right within about 1 s. The library finds candidates; `ft8fine.c` decodes them with the
   phase of the tones, 1 to 3 symbols together, integers only; each message is then taken out of the
   samples and the rest is looked at again, 3 times in all. 16 (at times 15) of 18 and 18 of 20 messages of WSJT-X, none
@@ -301,6 +303,17 @@ No `login.json`: no password.
   During a search `mk_breathe()` lets CW and CTCSS run, or their blocks would be lost. PC trial, 28 pings each: 0.08 s at 5 dB 92%, at 3 dB 71%;
   0.15 s at 1 dB 100%, at -1 dB 75%; none false in 5.2 hours of noise. The same text is reported once in 12 s. The list goes to guests, and the stations to
   PSK Reporter in FT8's packets (it allows one in 5 minutes), by the user's choice. Best chance: the Quadrantids, 3 and 4 January.
+- WSPR, 144.4905 MHz (dial 144.489 USB), by the user's choice (2026-12-26): core 0 sends the step of the beacon GB3NGI, which has it too
+  (3 kHz up), to core 5 as a second channel (`RX_WP`). `src/wspr.c`: the method, sync word and metric table of WSJT-X (`wsprd.c`, GPL v3), and a
+  sequential decoder after Phil Karn, KA9Q, written anew. 375 S/s, 100 Hz each way, 114 s of each 2 minutes. `src/wsprx.c` passes blocks in and the 50 bits out;
+  during a search `wp_breathe()` lets the packet receiver run. `tools/wspr.py` unpacks them, also long callsigns and the hashes that stand for them.
+  Not done: WSJT-X's second pass after taking out what was found. PC trial: 7 stations in WSJT-X's sample of 2015-04-26, all of them in WSPRnet's
+  database for that minute (it probably had an eighth). Synthetic: 16 of 16 at -28 dB in 2500 Hz, 28 of 32 at -29, 9 of 32 at -30; none false in 2 h 40 min of noise.
+  On the board a period of 2 minutes takes 5.5 s of core 5, and the messages come 5 s after its last sample.
+  Live, a block must be taken at every pause of the search: with one for every four spectra, 40 were lost (2026-12-26).
+  `wspr.jsonl`, 10 days, dongle's error taken off. Guests see the list, and `tools/wsprnet.py` reports the
+  stations to WSPRnet, one request each, by the user's choice (2026-12-26). On only with `"wsprnet": true` in `station.json`; what cannot be sent for 6 hours is dropped.
+  Regular stations are in Britain (checked in WSPRnet's database, 2026-12-26).
 - CTCSS: `src/tone.c` on core 3 finds the low tone under the voice of the FM channels, by the user's choice (2026-12-26); core 0
   sends it the audio of every open one (`tn_send()`). 1250 S/s, the 50 standard tones every 0.5 s over the last 1.024 s; two looks in a
   row must agree, so 1.6 s are needed. At least 100 Hz of deviation, steady, and within 0.5% + 0.3 Hz: 150 Hz of
@@ -365,16 +378,16 @@ No `login.json`: no password.
 
 625 MHz each, own 608 KB of L2. Sizes in KB (1024 bytes) from the linker maps, `build/c6472_*.map`;
 "code" is our own (core 2: with ft8_lib's) + TI's run-time library. Data is nearly all sample buffers.
-The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records between cores and are not in the table.
+The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 are for the records between cores and are not in the table.
 
 | Core | Image | Job | Code | Tables | Data | Stack, heap | L2 free | Load, live | Load, board test |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 523 | 8 | 6.6 | 64% | 169 of 260 cycles per sample |
-| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 6.6 | 2.5% | 2.7% |
+| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 523 | 8 | 5.1 | 64% | 169 of 260 cycles per sample |
+| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 5.1 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
 | 3 | cwrx | CW, CTCSS and MSK144 | 47 + 19 | 4 | 421 | 16 | 56 | 13%, searching noise | CW 2.4%, four FM channels 0.3%, MSK144 8.1 to 9.2% |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
-| 5 | qpsk | 3600 baud packet | 18 + 3 | 3 | 210 | 16 | 334 | 40%, searching noise | 10.6% on clean signals |
+| 5 | qpsk | 3600 baud packet and WSPR | 33 + 18 | 3 | 416, and 265 of shared RAM | 16 | 78 | 40%, searching noise | Packets 10.4% on clean signals, WSPR 4.6% with three stations |
 
 - Core 0 must keep up with every sample: 625 MHz / 2.4 MS/s = 260 cycles. The others work on blocks and may lag.
 - Largest buffers of core 0: audio ring 132 KB (`MON_RING` 208 blocks: 5.3 s with only SSB, which is always sent; less with each open channel), I/Q of the channels 95, FM history 51,
@@ -384,8 +397,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
 - A recorded channel costs 4 KB and almost no time. All 43 places (`MON_CH`: 35 channels, 7 decoders, 1 beacon) are taken; `MON_VOICE` of them have a row of FM history, 1.4 KB, and core 0 is nearly
   full. For more, raise it and lower `MON_RING` by 6 for each. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
-- RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 405 KB free. DDR2 is not used: slow without cache.
-- Core 4 is short of memory, not of time. Cores 3 and 5 have the most room.
+- RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 140 KB free (core 2 has the first half, core 5 the second). DDR2 is not used: slow without cache.
+- Core 4 is short of memory, not of time. Cores 2, 5 and 3 have the most room.
 - Compiler: cl6x 8.5.0, `-mv6400+ -O3`. Only `monitor.c` and `kernels.c` use intrinsics; the rest is plain C.
 
 ### How it is built
@@ -565,6 +578,9 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - [x] CTCSS on core 3 of the board, 2026-12-26: three synthetic tones under voice, same as the PC, and none from hum
 - [x] MSK144 on core 3 of the board, 2026-12-26: three pings recorded off the air (WSJT-X's samples) and three synthetic, same as the PC
 - [ ] MSK144 on 144.360 decoded off the air
+- [x] WSPR on core 5 of the board, 2026-12-26: three synthetic stations down to -26 dB, same as the PC
+- [ ] WSPR on 144.4905 decoded off the air
+- [ ] A WSPR station reported to WSPRnet (tested only against a server of our own)
 - [ ] A CTCSS tone of a real station, live
 - [ ] A watch list email received
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one

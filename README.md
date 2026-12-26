@@ -21,7 +21,7 @@ Set `C6X_CGT` to the compiler folder if it is not found automatically.
 Records FM voice on the 25 kHz channels of the 2 m band and upper sideband on
 144.300 MHz (tuned by itself for stations up to 1 kHz off frequency, about 6 s late; from 19:55 to 21:10 the South Dublin Radio Club net on
 144.330 instead, see `NET_HOURS` in `tools/radiolog.py`), all at once, leaves out CW identification, and shows each recording
-with its waveform. Decodes FT8 on 144.174, MSK144 meteor scatter on 144.360, CW on 144.050, 3600 baud packet and 1200 baud identification on 144.950, and 1200 baud APRS on
+with its waveform. Decodes FT8 on 144.174, MSK144 meteor scatter on 144.360, WSPR on 144.4905 (reported to WSPRnet if you want), CW on 144.050, 3600 baud packet and 1200 baud identification on 144.950, and 1200 baud APRS on
 144.800 MHz and from the ISS on 145.825 MHz. SSTV pictures on 144.500 and from the ISS (145.800), SONATE-2 (145.880) and
 the Chinese Space Station (145.985) are saved as PNG files, once `py -3.13 build.py sstv` has built the decoder
 (MMSSTV's, needs a C++ compiler or Zig, see `CC`). Measures the beacon GB3NGI on 144.482 MHz every 2 minutes. Also lists every frequency from 143.8875 to 146.2125 MHz where a
@@ -129,6 +129,7 @@ Only with synthetic signals so far:
 
 - [ ] CTCSS tones of FM signals
 - [ ] MSK144 (recordings of others: yes)
+- [ ] WSPR (a recording of others on the PC: yes)
 - [ ] SSTV pictures
 - [x] Packets from a satellite, SONATE-2, on 145.825 MHz
 - [ ] Packets from the ISS
@@ -148,7 +149,9 @@ Copyright (C) 2026 Keith Nolan. This program is free software under the GNU Gene
 Public License, version 3: see `LICENSE`. It comes without any warranty.
 
 The MSK144 decoder (`src/mk144.c`) follows WSJT-X (GPL v3), Copyright (C) 2001-2024 by Joe Taylor, K1JT, Steve
-Franke, K9AN, and others, and `tests/msk144` is cut from its samples.
+Franke, K9AN, and others, and `tests/msk144` is cut from its samples. So does the WSPR decoder (`src/wspr.c`,
+`tools/wspr.py`), Copyright (C) 2001-2018 by Joe Taylor, K1JT, and Steven Franke, K9AN; its sequential decoder is after
+Phil Karn, KA9Q (`fano.c`, 1994), and the hash of callsigns by Bob Jenkins.
 
 Two libraries in `third_party` keep their own licences, in their folders: `ft8_lib`
 (MIT; the two FT8 recordings in `tests/ft8` are from it too) and `mmsstv` (LGPL v3 or later).

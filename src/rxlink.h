@@ -10,10 +10,11 @@
 #define RX_IN   8                       /* blocks on the way */
 #define FT_OUT  32                      /* messages kept for the PC */
 #define RX_SLOT 375000u                 /* samples in 15 s */
+#define RX_LONG 3000000u                /* and in 2 minutes */
 #define RX_NONE 0xFFFFFFFFu             /* position in the slot not known */
 #define FT_TEXT 9                       /* words: 36 characters */
 
-/* pos: core 2, place in the 15 s; core 4, 1 if the channel is 5 kHz above the step */
+/* pos: core 2, place in the 15 s; RX_WP, place in the 2 minutes; core 4, 1 if the channel is 5 kHz above the step */
 typedef struct { uint32_t seq, block, pos, iq[RX_BLK], sum; } rx_block_t;
 typedef struct {
     uint32_t seq;                       /* 1 for the first message */
@@ -104,6 +105,22 @@ typedef struct {
 } mk_msg_t;
 typedef struct { uint32_t blocks, lost, busy, messages, sum; } mk_stat_t;
 
+/* WSPR, on core 5 beside the packet radio (wsprx.c) */
+#define RX_WP  7                        /* in place of a core number: core 5's second channel */
+#define WP_OUT 24                       /* as many as one period can have */
+typedef struct {
+    uint32_t seq, block;                /* block in which the 2 minutes began */
+    int32_t hz10, drift10;              /* from 144.4905 MHz, 1/10 Hz; 1/10 Hz a minute */
+    int32_t snr, ms;                    /* dB in 2500 Hz; late */
+    uint32_t a[2];                      /* 50 bits, from the top */
+    uint32_t sum;
+} wp_msg_t;
+typedef struct {
+    uint32_t blocks, lost, busy, messages;
+    uint32_t periods, late, tried;      /* looked through; lost as the one before took too long; signals tried in the last */
+    uint32_t sum;
+} wp_stat_t;
+
 #ifdef _TMS320C6X
 #define g_ft_out  ((ft_msg_t *)0x00800000u)             /* on core 0 */
 #define g_cr_out  ((cr_msg_t *)0x00800900u)
@@ -117,12 +134,15 @@ typedef struct { uint32_t blocks, lost, busy, messages, sum; } mk_stat_t;
 #define g_qp_out  ((qp_msg_t *)0x00802000u)
 #define g_mk_stat (*(mk_stat_t *)0x00801F80u)
 #define g_mk_out  ((mk_msg_t *)0x00804120u)
+#define g_wp_out  ((wp_msg_t *)0x00804200u)
+#define g_wp_stat (*(wp_stat_t *)0x00804580u)
 #define g_ft_in   ((rx_block_t *)0x00801000u)           /* on core 2 */
 #define g_cr_in   ((rx_block_t *)0x00801000u)           /* on core 3 */
 #define g_tn_in   ((tn_block_t *)0x00800000u)           /* on core 3 */
 #define g_mk_in   ((rx_block_t *)0x00806100u)
 #define g_sb_in   ((rx_block_t *)0x00801000u)           /* on core 4 */
 #define g_qp_in   ((rx_block_t *)0x00801000u)           /* on core 5 */
+#define g_wp_in   ((rx_block_t *)0x00806100u)
 #else
 extern ft_msg_t g_ft_out[FT_OUT];
 extern cr_msg_t g_cr_out[CR_OUT];
@@ -137,14 +157,16 @@ extern mk_stat_t g_mk_stat;
 extern tn_msg_t g_tn_out[TN_OUT];
 extern tn_stat_t g_tn_stat;
 extern tn_block_t g_tn_in[TN_IN];
-extern rx_block_t g_ft_in[RX_IN], g_cr_in[RX_IN], g_sb_in[RX_IN], g_qp_in[RX_IN], g_mk_in[RX_IN];
+extern rx_block_t g_ft_in[RX_IN], g_cr_in[RX_IN], g_sb_in[RX_IN], g_qp_in[RX_IN], g_mk_in[RX_IN], g_wp_in[RX_IN];
+extern wp_msg_t g_wp_out[WP_OUT];
+extern wp_stat_t g_wp_stat;
 #endif
 
-/* Core 0. core: 2 to 5, or RX_MSK */
+/* Core 0. core: 2 to 5, RX_MSK or RX_WP */
 void rx_link_init(void);
 void sb_clear(void);                    /* forget audio of an earlier run */
 int sb_take(uint32_t block, uint32_t *w);               /* w: sb_out_t without the sum; 0: not there */
-void rx_phase(uint32_t pos);            /* where in the 15 s block 0 began, or RX_NONE */
+void rx_phase(uint32_t pos);            /* where in the 2 minutes of UTC block 0 began, or RX_NONE */
 void rx_up(int up);                     /* core 4's channel is 5 kHz above its step */
 void rx_send(int core, const int16_t *iq, uint32_t block);
 void tn_send(void *audio);              /* a mon_audio_t */
@@ -165,4 +187,6 @@ int sb_poll(void);
 /* Core 5. poll: as core 2 */
 void qp_init(void);
 int qp_poll(void);
+void wx_init(void);
+int wx_poll(void);
 #endif

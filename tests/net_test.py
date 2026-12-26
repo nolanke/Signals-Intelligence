@@ -385,11 +385,12 @@ FT8_KNOWN = [
 
 
 def inject(r, z, core, each=None):
-    """Send I/Q at 25 kS/s to core 2, 3, 4 or 5 in place of its channel, or to core 3 in place of MSK144 (6)."""
+    """Send I/Q at 25 kS/s to core 2, 3, 4 or 5 in place of its channel, to core 3 in place of MSK144 (6), or to
+    core 5 in place of WSPR (7)."""
     d = z.tobytes()
     for h in range(len(d) // 2560 * 2):
         for _ in range(4000):
-            r.link.send(r._msg(11, h | {2: 0, 3: 1 << 31, 4: 1 << 30, 5: 3 << 30, 6: 1 << 29}[core], r.session, d[1280 * h:1280 * h + 1280]))
+            r.link.send(r._msg(11, h | {2: 0, 3: 1 << 31, 4: 1 << 30, 5: 3 << 30, 6: 1 << 29, 7: 7 << 29}[core], r.session, d[1280 * h:1280 * h + 1280]))
             end = time.monotonic() + 0.02
             while r._take(r.link.recv(0.02)) != 0x8B and time.monotonic() < end:
                 pass
@@ -564,6 +565,176 @@ def msk(link):
         print("MSK144: %s%s: %s" % ("; ".join("%s (%+d Hz, %d dB, %d put right)" % (m["text"], m["hz"], m["snr"], m["fixed"]) for m in got) or "nothing",
                                     ", core 3 busy %.1f%%" % (busy * 1024 / (len(z) / 50000.0 * 6.25e6)) if busy else "", "OK" if good else "WRONG"))
         ok &= good
+    return ok
+
+
+# message, Hz from 144.4905, seconds late, dB in 2500 Hz, Hz a minute
+WSPR_KNOWN = [("EI0TST IO53 37", -41.3, 0.4, -15, 0), ("PJ4/K1ABC 33", 12.6, -0.5, -20, 1), ("<PJ4/K1ABC> FK52UD 33", 60.2, 1.1, -26, 0)]
+WSPR_HASH = {"PJ4/K1ABC": 19735, "EI0TST/P": 28191, "GM4XYZ/12": 32684}       # worked out with nhash.c of WSJT-X
+
+
+def wspr_bits(text):
+    """The 50 bits of a message, from the description in the WSPR 2.0 User's Guide and G4JNT's
+    'The WSPR Coding Process': independent of tools/wspr.py, but for the hash, WSPR_HASH."""
+    a, w = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ", text.split()
+    call, dbm, extra = w[0], int(w[-1]), None
+    if call[0] == "<":                                  # its locator, turned by one, in place of the callsign
+        extra, call, dbm = WSPR_HASH[call[1:-1]], w[1][1:] + w[1][0], -dbm - 1
+    elif len(w) == 2:
+        p, s = call.split("/")
+        if len(s) > 2:                                  # something in front
+            call, n = s, 0
+            for c in p.rjust(3):
+                n = 37 * n + a.index(c)
+        else:
+            call, n = p, 60000 + (a.index(s) if len(s) == 1 else int(s) + 26)
+        extra, dbm = n % 32768, dbm + 1 + n // 32768
+    if not call[2].isdigit():
+        call = " " + call
+    v = [a.index(c) for c in call.ljust(6)]
+    n = (v[0] * 36 + v[1]) * 10 + v[2]
+    for x in v[3:]:
+        n = n * 27 + x - 10
+    if extra is None:
+        g = w[1]
+        extra = (179 - 10 * (ord(g[0]) - 65) - int(g[2])) * 180 + 10 * (ord(g[1]) - 65) + int(g[3])
+    return n << 22 | extra * 128 + dbm + 64
+
+
+def wspr_tones(text):
+    """The 162 tones of a message, from the same description."""
+    sync = "110000001000111000100101111000000010010100000010110011010001101000011010101010010010110001101010001000001001001110110011010001110000010100110000000110101100011000"
+    reg, out, s, n = 0, [], [0] * 162, wspr_bits(text)
+    for i in range(81):
+        reg = (reg << 1 | (n >> 49 - i & 1 if i < 50 else 0)) & 0xFFFFFFFF
+        out += [bin(reg & 0xF2D05351).count("1") & 1, bin(reg & 0xE4613C47).count("1") & 1]
+    out = iter(out)
+    for i in range(256):
+        j = int(format(i, "08b")[::-1], 2)
+        if j < 162:
+            s[j] = next(out)
+    return [int(a) + 2 * b for a, b in zip(sync, s)]
+
+
+def wspr_channel():
+    """The step at 144.4875 MHz at 25 kS/s from the start of a period: the messages above in noise."""
+    rnd, sigma, n = random.Random(13), 60.0, 640 * 4500
+    noise = [int(rnd.gauss(0, sigma)) for _ in range(199999)]
+    out = array.array("h", (noise * (2 * n // len(noise) + 1))[:2 * n])
+    out[1::2] = array.array("h", (noise[777:] + noise[:777])[::-1] * (n // len(noise) + 1))[:n]
+    for text, hz, late, db, drift in WSPR_KNOWN:
+        amp, ph, tones = sigma * math.sqrt(2 * 2500 / 25e3 * 10 ** (db / 10.0)), 0, wspr_tones(text)
+        wave = [round(amp * math.cos(2 * math.pi * k / 4096)) for k in range(4096)]
+        at = int((1 + late) * 25000)
+        for k in range(0, 162 * 8192 * 25 // 12 - 63, 64):      # turns / 2^32 in one sample
+            step = round((3000 + hz + (tones[k * 12 // 25 // 8192] - 1.5) * 12000 / 8192 + drift * (k / 25000 - 55.3) / 60) * 2 ** 32 / 25000)
+            i = 2 * (at + k)
+            turn = [p >> 20 & 4095 for p in range(ph, ph + 64 * step, step)]
+            out[i:i + 128:2] = array.array("h", map(operator.add, out[i:i + 128:2], [wave[p] for p in turn]))
+            out[i + 1:i + 128:2] = array.array("h", map(operator.add, out[i + 1:i + 128:2], [wave[p - 1024] for p in turn]))
+            ph += 64 * step
+    return out
+
+
+def wspr(link):
+    """WSPR on core 5: three messages of known strength come out once each, and nothing else."""
+    import radiolog as R, wspr as S
+    if "wspr" not in _mon:
+        _mon["wspr"] = wspr_channel()
+    r, z, got = R.Radio(link), _mon["wspr"], []
+    r.open()
+    was, was5 = dict(r.core5b), dict(r.core5)
+    r.ask(10, 0, r.session)
+    inject(r, z, 7, lambda: got.extend(r.wspr()))
+    end, t = time.monotonic() + 100, time.monotonic()
+    while r.core5b["periods"] == was["periods"] and time.monotonic() < end:
+        time.sleep(0.2)
+        got += r.wspr()
+    t = time.monotonic() - t
+    got += r.wspr()
+    r.qpsk()
+    want = [(wspr_bits(k[0]),) + k[1:] for k in WSPR_KNOWN]
+    first = got[0]["block"] if got else 0
+    ok = sorted(m["bits"] for m in got) == sorted(w[0] for w in want) and r.core5b["lost"] == was["lost"] and r.core5["lost"] == was5["lost"]
+    for m in got:
+        for bits, hz, late, db, drift in want:
+            if m["bits"] == bits:
+                ok &= abs(m["hz"] - hz) < 0.8 and abs(m["dt"] - late) < 0.1 and abs(m["snr"] - db) <= 2 and abs(m["drift"] - drift) <= 1 and m["block"] == first
+    busy = r.core5b["busy"] - was["busy"]
+    print("WSPR: %s%s: %s" % ("; ".join("%s (%+.1f Hz, %d dB, %+.1f s, %+.1f Hz/min)" % (S.unpack(m["bits"], WSPR_HASH), m["hz"], m["snr"], m["dt"], m["drift"]) for m in got) or "nothing",
+                              ", core 5 busy %.1f%% of 2 minutes, %.1f s after the last sample" % (busy * 1024 / 750e6, t) if busy else "", "OK" if ok else "WRONG"))
+    return ok
+
+
+def wspr_text():
+    """What WSPR messages say, for all three kinds, and what no station can have sent."""
+    import tempfile, radiolog as R, wspr as S
+    ok = all(S.hashed(c) == h for c, h in WSPR_HASH.items())
+    for t, want in (("EI0TST IO53 37", ("EI0TST", "IO53", 37)), ("K1ABC FN42 0", ("K1ABC", "FN42", 0)), ("G4AAA RR99 60", ("G4AAA", "RR99", 60)), ("PJ4/K1ABC 33", ("PJ4/K1ABC", "", 33)),
+                    ("F/G4AAA 60", ("F/G4AAA", "", 60)), ("9Z/G4AAA 27", ("9Z/G4AAA", "", 27)), ("ZZZ/G4AAA 27", ("ZZZ/G4AAA", "", 27)), ("EI0TST/P 20", ("EI0TST/P", "", 20)), ("GM4XYZ/12 13", ("GM4XYZ/12", "", 13)),
+                    ("<EI0TST/P> IO53AB 23", ("EI0TST/P", "IO53ab", 23))):
+        ok &= S.unpack(wspr_bits(t), ["K1ABC", "EI0TST/P"]) == want
+    v = wspr_bits("EI0TST IO53 37")
+    ok &= S.unpack(wspr_bits("<EI0TST/P> IO53AB 23")) == ("", "IO53ab", 23)
+    ok &= [S.unpack(x) for x in (0, (1 << 50) - 1, v | 0x3FFF80, 262177560 << 22 | v & 0x3FFFFF)] == [None] * 4
+    with tempfile.TemporaryDirectory() as d:            # the callsign, then only its hash
+        lg, heard = R.Log(d), {"block": 0, "hz": 1.5, "drift": 0.0, "snr": -20, "dt": 0.1}
+        now = time.time() // 120 * 120
+        for i, t in enumerate(("<PJ4/K1ABC> FK52UD 33", "PJ4/K1ABC 33", "<PJ4/K1ABC> FK52UD 33")):
+            lg.wspr.add(dict(heard, bits=wspr_bits(t)), now - 600 + 120 * i + 0.3)
+        lg.wspr.add(dict(heard, bits=0), now)
+        e = R.Log(d).wspr.newest(9)
+        ok &= [x["from"] for x in e] == ["PJ4/K1ABC", "PJ4/K1ABC", ""] and e[0]["grid"] == "FK52ud" and e[0]["time"] == time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now - 360))
+        lg.finish()
+    print("What WSPR messages say: %s" % ("OK" if ok else "WRONG"))
+    return ok
+
+
+def wspr_net():
+    """What goes to WSPRnet, against a server of our own on this PC. Nothing is sent to the real one."""
+    import http.server, tempfile, threading, urllib.parse, wsprnet as N
+    got, answers = [], ["busy", None, "1 spot(s) added", "1 spot(s) added"]
+
+    class Server(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append(dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers["Content-Length"])).decode(), keep_blank_values=True)))
+            a = answers[min(len(got), len(answers)) - 1]
+            self.send_response(200 if a else 503)
+            self.end_headers()
+            self.wfile.write((a or "").encode())
+
+        def log_message(self, *a):
+            pass
+    s = http.server.HTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as d:
+        ok = N.station(d) is None
+        for text, on in (('{"callsign": "n1dq", "locator": "FN42hn", "pskreporter": true}', False), ('{"callsign": "n1dq", "locator": "FN42hn", "wsprnet": true}', True), ('{"callsign": "x", "locator": "FN42hn", "wsprnet": true}', False)):
+            with open(os.path.join(d, "station.json"), "w") as f:
+                f.write(text)
+            ok &= bool(N.station(d)) == on
+    off, n, at = N.Reporter(None), N.Reporter({"callsign": "N1DQ", "locator": "FN42hn"}, "http://127.0.0.1:%d/post/" % s.server_port, 0, 0.1), time.time() // 120 * 120
+    ok &= not off.add("EI0TST", "IO53", 37, 144490512.4, -21, 0.1, 0.2, at) and off.state() is None
+    ok &= not n.add("N1DQ", "FN42", 37, 144490512.4, -21, 0.1, 0.2, at) and not n.add("", "IO53ab", 37, 144490512.4, -21, 0.1, 0.2, at)
+    n.add("GW4XYZ", "IO81", 30, 144490500.0, -25, -0.4, -1.2, at)           # not taken, and not sent again
+    for _ in range(100):
+        if n.error:
+            break
+        time.sleep(0.05)
+    ok &= "busy" in (n.error or "") and n.sent == 0
+    n.add("EI0TST", "IO53", 37, 144490512.4, -21, 0.1, 0.2, at)             # the server fails once: sent again
+    n.add("PJ4/K1ABC", "", 33, 144490441.0, -9, 0.0, 0.0, at)
+    for _ in range(100):
+        if n.sent == 2:
+            break
+        time.sleep(0.05)
+    t = time.gmtime(at)
+    want = {"function": "wspr", "date": time.strftime("%y%m%d", t), "time": time.strftime("%H%M", t), "sig": "-21", "dt": "0.1", "drift": "0", "tqrg": "144.490512", "tcall": "EI0TST", "tgrid": "IO53",
+            "dbm": "37", "version": N.VERSION, "rcall": "N1DQ", "rgrid": "FN42hn", "rqrg": "144.489000", "mode": "2"}
+    ok &= [g["tcall"] for g in got] == ["GW4XYZ", "EI0TST", "EI0TST", "PJ4/K1ABC"] and got[2] == want and got[0]["drift"] == "-1" and got[3]["tgrid"] == ""
+    ok &= n.sent == 2 and n.error is None and not n.wait
+    s.shutdown()
+    print("Reports for WSPRnet: %s" % ("OK" if ok else "WRONG: %s" % got))
     return ok
 
 
@@ -1008,9 +1179,9 @@ def slot_clock():
         t = t0 + n / R.RATE + rnd.random() * 0.05
         c.add(n, t)
     p = c.phase()
-    want = (t0 % 15) * 25000
+    want = (t0 % 120) * 25000
     ok = abs(p - want) < 250 and c.phase() is None
-    print("Start of the FT8 periods: %.1f ms off: %s" % ((p - want) / 25, "OK" if ok else "WRONG"))
+    print("Start of the periods of FT8 and WSPR: %.1f ms off: %s" % ((p - want) / 25, "OK" if ok else "WRONG"))
     return ok
 
 
@@ -1281,6 +1452,7 @@ def password():
         check("may correct", [b'"edit": true' in ask("/api/status", **k)[1] for k in (dict(cookie=cookie), dict(cookie=cookie, via="192.168.0.7"), dict(port=out, cookie=guest))] == [True, False, False])
         check("text here", [ask("/api/text", "POST", b, cookie=cookie)[0] for b in ('{"id":"../x","text":"y"}', "[]", "", '{"id":1,"text":"y"}')] == [409, 400, 400, 400])
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
+        check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr",)] == [["entries", "furthest", "report"]])
         check("satellite reports", [ask("/api/oscar", "POST", b, **k)[0] for b, k in (('{"id":"x","send":true}', dict(port=out, cookie=guest)), ('{"id":"x","send":true}', dict(cookie=cookie, via="100.64.0.9")),
                                     ('{"id":"x","send":true}', {}), ('{"id":"x","send":true}', dict(cookie=cookie)), ('{"id":"x","send":1}', dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
               and json.loads(ask("/api/oscar", port=out, cookie=guest)[1]) == {"on": False, "entries": []})

@@ -1,11 +1,11 @@
 /* Everything in the core's own L2, so the same image can run on any core.
    Address and size: SPRS612G table 2-2. L1P and L1D are used as cache.
-   Cores 2 to 5 write to the first 16.5 KB of core 0: see src/rxlink.h. */
+   Cores 2 to 5 write to the first 17.5 KB of core 0: see src/rxlink.h. */
 -stack 0x2000
 /* The heap is for printf; build.py sets its size. */
 MEMORY
 {
-    LL2: origin = 0x00804200, length = 0x00093E00
+    LL2: origin = 0x00804600, length = 0x00093A00
 }
 SECTIONS
 {

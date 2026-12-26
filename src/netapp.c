@@ -156,7 +156,7 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
         put32(out + 12, f->len); put32(out + 16, f->at);
         for (i = 0; i < f->len; i++) out[20 + i] = f->data[i];
         return 20 + f->len;
-    } else if (type >= 5 && type <= 17) {
+    } else if (type >= 5 && type <= 18) {
         if (a_mode != 2 || b != a_session) return 0;
         if (type == 5) {
             int8_t list[2 * MON_CH];
@@ -180,7 +180,7 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
             if (type == 11) {
                 uint32_t half = a & 0x1FFFFFFFu, n;
                 if (len != 16 + 2 * RX_BLK) return 0;
-                n = rx_inject(a >> 30 == 3u ? 5 : a >> 31 ? 3 : a >> 30 ? 4 : a >> 29 ? RX_MSK : 2, half, data + 16);
+                n = rx_inject(a >> 29 == 7u ? RX_WP : a >> 30 == 3u ? 5 : a >> 31 ? 3 : a >> 30 ? 4 : a >> 29 ? RX_MSK : 2, half, data + 16);
                 put32(out + 8, n);
                 if (a >> 30 == 1u && n == half + 1 && (half & 1u)) mon_ssb(half / 2);
                 return 16;
@@ -188,6 +188,7 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
             if (type == 12) return record(out, a, &g_ft_stat, SHARE_WORDS(ft_stat_t), &g_ft_out[a % FT_OUT], SHARE_WORDS(ft_msg_t));
             if (type == 13) return record(out, a, &g_cr_stat, SHARE_WORDS(cr_stat_t), &g_cr_out[a % CR_OUT], SHARE_WORDS(cr_msg_t));
             if (type == 17) return record(out, a, &g_mk_stat, SHARE_WORDS(mk_stat_t), &g_mk_out[a % MK_OUT], SHARE_WORDS(mk_msg_t));
+            if (type == 18) return record(out, a, &g_wp_stat, SHARE_WORDS(wp_stat_t), &g_wp_out[a % WP_OUT], SHARE_WORDS(wp_msg_t));
             if (type == 16) return record(out, a, &g_tn_stat, SHARE_WORDS(tn_stat_t), &g_tn_out[a % TN_OUT], SHARE_WORDS(tn_msg_t));
             if (type == 15) return record(out, a, &g_qp_stat, SHARE_WORDS(qp_stat_t), &g_qp_out[a % QP_OUT], SHARE_WORDS(qp_msg_t));
             if (type == 14) {

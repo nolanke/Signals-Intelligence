@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aprsis, beacon, dsplink as L, mentions, oscarwatch, packetmap, sstv
+import aprsis, beacon, dsplink as L, mentions, oscarwatch, packetmap, sstv, wspr, wsprnet
 import pskreporter as P
 import training
 from isspass import place
@@ -66,7 +66,8 @@ APRS = ("APRS", 144.8, "1200 baud packet, decoded on DSP core 1")
 FT8 = ("FT8", 144.174, "FT8, decoded on DSP core 2")
 CW = ("CW", 144.05, "CW calling, Morse decoded on DSP core 3")
 MSK = ("MSK144", 144.36, "MSK144 by meteor scatter, decoded on DSP core 3")
-FT_RATE, FT_SLOT = 25000, 375000                    # samples per second and per 15 s, as in src/rxlink.h
+WSPR = ("WSPR", 144.4905, "WSPR, weak signals over 2 minutes, decoded on DSP core 5")
+FT_RATE, FT_LONG = 25000, 3000000                   # samples per second and in 2 minutes, as in src/rxlink.h
 ISS = ("ISS", 145.825, "APRS from the International Space Station and SONATE-2 during passes, with Doppler")
 QPSK = ("PACKET", 144.95, "3600 bit/s packet (QPSK, IL2P), decoded on DSP core 5")
 BEACON = ("GB3NGI", 144.482, "Beacon on Slieve Anorra, Co. Antrim, IO65VB: a measure of conditions")
@@ -86,9 +87,10 @@ class Radio(L.Client):
         self.half, self.slip = [[], []], 0
         self.packet, self.got, self.core1 = None, 0, {}
         self.slow = []                                  # (block, samples) for beacon.py
-        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0, 17: 0}, None
+        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0, 17: 0, 18: 0}, None
         self.core2, self.core3, self.core4, self.core5, self.parts = {}, {}, {}, {}, {}
         self.core3b, self.core3c = {}, {}               # CTCSS and MSK144, on core 3 too
+        self.core5b = {}                                # WSPR, on core 5 too
 
     def _take(self, d):
         kind = L.Client._take(self, d)
@@ -105,7 +107,7 @@ class Radio(L.Client):
             self.half_next = struct.unpack_from("<I", d, 8)[0]
         elif kind == 0x8E and len(d) >= 32:
             self.core4 = dict(zip(("late", "blocks", "lost", "busy", "tune"), struct.unpack_from("<5I", d, 12)))
-        elif kind in (0x8C, 0x8D, 0x8F, 0x90, 0x91):
+        elif kind in (0x8C, 0x8D, 0x8F, 0x90, 0x91, 0x92):
             self.rec = d[8:]
         return kind
 
@@ -123,6 +125,7 @@ class Radio(L.Client):
         self.qpsk(first=True)
         self.tones(first=True)
         self.msk(first=True)
+        self.wspr(first=True)
         self.ssb()
         self.parts.clear()
 
@@ -224,6 +227,14 @@ class Radio(L.Client):
             block, hz, snr, how, kinds, starts = struct.unpack_from("<IiiIII", d)
             text, field = self._fields(d[24:], kinds, starts)
             out.append(dict(field, block=block, hz=hz, snr=snr, text=text, fixed=how & 255, sync=how >> 8 & 255, frames=how >> 16))
+        return out
+
+    def wspr(self, first=False):
+        """New WSPR messages from core 5 as dicts. bits: for wspr.unpack()."""
+        out = []
+        for d in self._records(18, ("blocks", "lost", "busy", "messages", "periods", "late", "tried"), self.core5b, 28, 24, first):
+            block, hz, drift, snr, ms, a, b = struct.unpack_from("<I4i2I", d)
+            out.append({"block": block, "hz": hz / 10.0, "drift": drift / 10.0, "snr": snr, "dt": ms / 1000.0, "bits": (a << 32 | b) >> 14})
         return out
 
     def cw(self, first=False):
@@ -856,6 +867,30 @@ class MskLog(Ft8Log):
         self.reporter.add(m["from"], m["grid"], MSK[1] * 1e6 + 1500 + m["hz"], m["snr"], at, "MSK144")
 
 
+class WsprLog(Ft8Log):
+    """WSPR messages heard. time: the start of their 2 minutes; hz: from 144.4905 MHz; from: "" if the
+    station sent only the hash of its callsign and the callsign itself was never heard."""
+    NAME, KEYS = "wspr.jsonl", ("time", "from", "grid", "dbm", "snr", "dt", "hz", "drift")
+
+    def __init__(self, folder, reporter):
+        Records.__init__(self, folder)
+        self.reporter = reporter                        # only for our own locator
+        self.net = wsprnet.Reporter(wsprnet.station(folder))
+
+    def add(self, m, start):
+        with self.lock:
+            known = {e["from"] for e in self.list if e["from"]}
+        t = wspr.unpack(m["bits"], sorted(known))
+        if t:
+            at = round((start + m["block"] * BLOCK_S) / 120) * 120
+            self.put(dict({k: m[k] for k in self.KEYS[4:]}, grid=t[1], dbm=t[2], time=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)), **{"from": t[0]}), at)
+            self.net.add(t[0], t[1], t[2], WSPR[1] * 1e6 + m["hz"], m["snr"], m["dt"], m["drift"], at)
+
+    def furthest(self):
+        f = Ft8Log.furthest(self)
+        return f if f and f["call"] else None
+
+
 def is_morse(m):
     """False for what noise, voice or data make of the Morse decoder: unknown
     characters, or hardly anything but the shortest letters."""
@@ -968,7 +1003,7 @@ class SlotClock:
         return min(t for t in (self.old, self.new) if t is not None)
 
     def phase(self):
-        """Position in the 15 s for the DSP if it is new or off by over 20 ms, or None.
+        """Position in the 2 minutes for the DSP if it is new or off by over 20 ms, or None.
         Needs a full 10 s first."""
         if self.old is None:
             return None
@@ -976,7 +1011,7 @@ class SlotClock:
         if self.sent is not None and abs(t - self.sent) < 0.02:
             return None
         self.sent = t
-        return int(round(t % 15 * FT_RATE)) % FT_SLOT
+        return int(round(t % 120 * FT_RATE)) % FT_LONG
 
 
 class Log:
@@ -1003,6 +1038,7 @@ class Log:
         self.packets = Packets(folder)
         self.ft8 = Ft8Log(folder)
         self.msk = MskLog(folder, self.ft8.reporter)
+        self.wspr = WsprLog(folder, self.ft8.reporter)
         self.cw = CwLog(folder)
         self.qpsk = QpskLog(folder)
         self.beacon = BeaconLog(folder)
@@ -1439,7 +1475,7 @@ class Monitor:
                     lost[0] += 1
         threading.Thread(target=reader, daemon=True).start()
         c1, c2, c3, c4, c5 = dict(r.core1), dict(r.core2), dict(r.core3), dict(r.core4), dict(r.core5)
-        c3c = dict(r.core3c)
+        c3c, c5b = dict(r.core3c), dict(r.core5b)
 
         def since(now, then, k):
             return (now.get(k, 0) - then.get(k, 0)) & 0xFFFFFFFF
@@ -1492,6 +1528,9 @@ class Monitor:
                     for m in r.msk():
                         m["hz"] = round(m["hz"] - off)
                         self.log.msk.add(m, clock.start())
+                    for m in r.wspr():
+                        m["hz"] = round(m["hz"] - off, 1)
+                        self.log.wspr.add(m, clock.start())
                     for m in r.cw():
                         m["hz"] = round(m["hz"] - off)
                         if is_morse(m):
@@ -1506,6 +1545,7 @@ class Monitor:
                     sec = r.seq * 672.0 / RATE
                     busy = [r.status.kcycles] + [c.get("busy", 0) for c in (r.core1, r.core2, r.core3, r.core4, r.core5)]
                     busy[3] += r.core3b.get("busy", 0) + r.core3c.get("busy", 0)
+                    busy[5] += r.core5b.get("busy", 0)
                     busy = load.add(sec, busy)
                     self.stats = {"seconds": round(sec), "load": busy[0], "loads": busy[1:],
                                   "ssb": {"lost": since(r.core4, c4, "lost"), "late": r.core4.get("late", 0)},
@@ -1513,6 +1553,7 @@ class Monitor:
                                           "late": since(r.core2, c2, "late"), "work": round(r.core2.get("work", 0) * 1024 / 625e6, 2)},
                                   "cw": {"lost": since(r.core3, c3, "lost"), "carriers": since(r.core3, c3, "carriers")},
                                   "msk": {"lost": since(r.core3c, c3c, "lost")},
+                                  "wspr": dict({k: since(r.core5b, c5b, k) for k in ("lost", "periods", "late")}, tried=r.core5b.get("tried", 0)),
                                   "qpsk": {k: since(r.core5, c5, k) for k in ("lost", "syncs", "bad", "messages")},
                                   "lost": lost[0], "resent": r.resent, "missed": r.missed, "slips": self.slips, "slip_why": list(why),
                                   "clipped": round(100.0 * clip / max(1, looked), 2)}

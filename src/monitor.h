@@ -53,7 +53,7 @@ enum { MON_FM = 0, MON_USB = 1, MON_PACKET = 2, MON_FT8 = 3, MON_CW = 4, MON_QPS
    which Doppler moves from one to the other: both are added up to one channel.
    MON_BEACON, at most once: 5.5 kHz below this step, 781.25 complex samples a second, 800 Hz wide
    and 8 times as strong as I and Q; no squelch. 160 of them, I first, every 8 blocks in place of audio;
-   block: the last of the 8. For tools/beacon.py.
+   block: the last of the 8. For tools/beacon.py. The step itself also goes to core 5, for WSPR (wsprx.c).
    MON_PACKET PK_CH times at most, numbered in the order of the list. */
 int mon_channels(const int8_t *list, int n);
 void mon_run(const uint8_t *RESTRICT u, int n);     /* n: a multiple of 96 */
