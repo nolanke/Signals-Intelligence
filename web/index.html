@@ -43,7 +43,7 @@ td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); } .num { tex
 td small { color: var(--ink-2); } tr.playing td { background: var(--good-bg); }
 .play { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font-size: 13px; vertical-align: middle; }
 .key { color: var(--ink-2); font-size: 13px; } .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
-#band { min-width: 960px; height: 232px; } #band svg { display: block; } #band text { fill: var(--ink-2); font-size: 12px; } #band .lab { fill: var(--ink); font-size: 11px; }
+#band { min-width: 960px; height: 252px; } #band svg { display: block; } #band text { fill: var(--ink-2); font-size: 12px; } #band .lab { fill: var(--ink); font-size: 11px; }
 #band .grid { stroke: var(--line); } #band .stem { stroke: var(--line); } #band .hit { fill: transparent; cursor: pointer; } #band .hit:hover { fill: var(--ink); fill-opacity: .09; } #band .ch { cursor: pointer; }
 #tip { position: fixed; z-index: 2; pointer-events: none; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); font-size: 13px; }
 #bandbox + h3 { font-size: 14px; margin: 8px 0 0; } .hours { margin-top: 8px; } .hours .key { margin: 0 4px; } .hours button { background: var(--surface); color: var(--ink); border: 1px solid var(--axis); padding: 2px 10px; font-size: 13px; } .hours button + button { border-left: 0; } .hours button:first-child { border-radius: 6px 0 0 6px; } .hours button:last-child { border-radius: 0 6px 6px 0; } .hours button[aria-pressed=true] { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -351,23 +351,24 @@ function channels(all, data) {
   if (f) { var b = document.querySelector('[data-ch="' + f + '"]'); if (b) b.focus(); }
 }
 /* The whole received band: one bar for each 12.5 kHz step, channels named above. */
+var LABEL = {CSS: "Tiangong", SONATE: "SONATE-2"};        /* clearer names in the chart only */
 var steps = [], over = -1, grid = null, sel = null, seen = null, row10 = -1;        /* sel: MHz chosen in the chart */
 function band(a, chans) {
-  var n = Math.round((a.to - a.from) / a.step) + 1, L = 34, T = 78, B = 208, w = Math.max(960, $("bandbox").clientWidth), g = (w - L - 6) / n, at = {}, i;
+  var n = Math.round((a.to - a.from) / a.step) + 1, L = 34, T = 98, B = 228, w = Math.max(960, $("bandbox").clientWidth), g = (w - L - 6) / n, at = {}, i;
   var x = function (mhz) { return L + ((mhz - a.from) / a.step + .5) * g; }, y = function (db) { return B - Math.max(0, Math.min(1, (db + 80) / 70)) * (B - T); };
   var live = {}; a.entries.forEach(function (e) { if (e.now) live[Math.round((e.mhz - a.from) / a.step)] = 1; });
   chans.forEach(function (c) { at[Math.round((c.mhz - a.from) / a.step)] = c; });
-  var s = '<svg width="' + w + '" height="232" role="img" aria-label="Signal level across the band. The lists below give the same in text.">';
+  var s = '<svg width="' + w + '" height="252" role="img" aria-label="Signal level across the band. The lists below give the same in text.">';
   [-70, -50, -30, -10].forEach(function (d) { s += '<line class="grid" x1="' + L + '" x2="' + w + '" y1="' + y(d) + '" y2="' + y(d) + '"/><text x="' + (L - 6) + '" y="' + (y(d) + 4) + '" text-anchor="end">' + d + '</text>'; });
-  for (i = Math.ceil(a.from * 10 - 1e-6); i <= a.to * 10; i++) s += '<text x="' + x(i / 10) + '" y="226" text-anchor="middle">' + fmt(i / 10, 1) + '</text>';
+  for (i = Math.ceil(a.from * 10 - 1e-6); i <= a.to * 10; i++) s += '<text x="' + x(i / 10) + '" y="246" text-anchor="middle">' + fmt(i / 10, 1) + '</text>';
   var bars = "", hits = "", last = -9, low = 0; steps = [];
   for (i = 0; i < n; i++) {
     var c = at[i], db = a.levels[i], mhz = a.from + i * a.step, X = L + i * g, on = c ? c.open || live[i] : live[i];
     steps.push({mhz: mhz, c: c, db: db, on: on, dc: a.levels.length && db === null});
     if (c && !quiet(c)) {
       low = i - last < 2 && !low ? 1 : 0; last = i;             /* neighbours are named on two levels */
-      s += '<line class="stem" x1="' + (X + g / 2) + '" x2="' + (X + g / 2) + '" y1="' + (low ? 74 : 38) + '" y2="' + B + '"/>';
-      bars += '<text class="lab" transform="translate(' + (X + g / 2 + 4) + ' ' + (low ? 72 : 36) + ') rotate(-90)">' + esc(c.name) + '</text>';
+      s += '<line class="stem" x1="' + (X + g / 2) + '" x2="' + (X + g / 2) + '" y1="' + (low ? 94 : 58) + '" y2="' + B + '"/>';
+      bars += '<text class="lab" transform="translate(' + (X + g / 2 + 4) + ' ' + (low ? 92 : 56) + ') rotate(-90)">' + esc(LABEL[c.name] || c.name) + '</text>';
     }
     if (typeof db === "number") {
       var h = Math.max(1, B - y(db)), k = Math.min(3, h);
