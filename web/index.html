@@ -451,10 +451,11 @@ function packets(p) {
   $("aprsnote").hidden = !r;
   $("aprsnote").textContent = r ? "Packets heard are passed on to APRS-IS, and so to aprs.fi, as " + r.callsign + ": " + fmt(r.sent) + (r.sent === 1 ? " packet" : " packets") + " since the start" + (r.last ? ", last at " + r.last : "") + (r.on ? "" : r.error ? ". Problem: " + r.error : ". Not connected yet") + "." : "";
   var sky = p.entries.filter(function (e) { return e.mhz === 145.825; }), land = p.entries.filter(function (e) { return e.mhz !== 145.825; });
-  $("aprssum").textContent = "satellites: " + (sky.length ? sky[0].from + " via " + relay(sky[0]) + ", " + when(sky[0].time) : "none yet") +
+  var raw = function (e) { return /^[0-9a-f]{20,}$/.test(e.from); }, top = sky.filter(function (e) { return !raw(e); })[0];   // bytes: no AX.25 addresses in it
+  $("aprssum").textContent = "satellites: " + (top ? top.from + " via " + relay(top) + ", " + when(top.time) : "none yet") +
     " · 144.800: " + (land.length ? land[0].from + ", " + when(land[0].time) : "none yet");
   var line = function (e, first, by) {
-    return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.from) + '</b>' + (first || "") + '</td><td><small>' + esc(e.path) + '</small></td><td>' + by + '</td><td class="info">' + esc(e.info) + '</td></tr>'; };
+    return '<tr><td>' + esc(e.time) + '</td><td>' + (raw(e) ? "<small>not readable</small>" : '<b>' + esc(e.from) + '</b>') + (first || "") + '</td><td><small>' + esc(e.path) + '</small></td><td>' + by + '</td><td class="info">' + esc(raw(e) ? e.from : e.info) + '</td></tr>'; };
   var head = function (t) { return '<tr class="part"><td colspan="5"><b>' + t + '</b></td></tr>'; };
   $("pkts").innerHTML = head("From satellites, 145.825 MHz") + (sky.map(function (e) { return line(e, "", "<b>" + relay(e) + "</b>"); }).join("") || '<tr><td colspan="5"><small>None in the last 10 days.</small></td></tr>') +
     head("Stations on 144.800 MHz, newest packet of each") + (p.stations.map(function (s) {
