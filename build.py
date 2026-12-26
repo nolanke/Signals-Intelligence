@@ -650,6 +650,7 @@ def net_test():
     ok &= T.pictures()
     ok &= T.beacons()
     ok &= T.scatter()
+    ok &= T.flights()
     ok &= T.jt65b()
     ok &= T.pings()
     ok &= T.ident()

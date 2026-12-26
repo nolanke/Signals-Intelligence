@@ -40,7 +40,7 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
   `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings and those without words, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
-  the beacon GB3NGI in noise, its JT65 message, meteors that reflect it, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), when 2 m counts as open, DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, and
+  the beacon GB3NGI in noise, its JT65 message, meteors that reflect it, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), when 2 m counts as open, DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, flights by ADS-B, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
 - `py -3.13 build.py sstv` - `build/sstv_rx.exe`, the picture decoder for this PC. Needs a C++ compiler (made from
   `CC`; Zig's works). Without it, or after `clean`, sound is recorded but no pictures; net-test builds it too
@@ -104,7 +104,7 @@ compiler is missing, say so; do not report that build as passing.
 - `tools/jt65.py` - its JT65 message
 - `tools/meteor.py` - meteors that reflect it
 - `tools/weak.py` - weak carriers on the repeater inputs
-- `tools/aircraft.py` - aircraft that reflect GB3NGI
+- `tools/aircraft.py` - aircraft that reflect GB3NGI; `tools/adsb.py` - which flight it was
 - `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
 - `third_party/ft8_lib` - FT8 synchronisation, error correction and messages, MIT
   licence, C99. Its README.txt names the two changes. `ft8.c` and `ft8fine.c` use its headers and are
@@ -318,7 +318,10 @@ No `login.json`: no password.
   beside it whose Doppler shift falls: positive before the aircraft crosses the line from the beacon to here, negative afterwards. The sum along each straight line, -2 to +1 Hz/s, up to 260 Hz off, must be 2.45
   times the noise in the 23 s part, 2.9 in the 14 s part: once in 50000 cycles of simulated noise; 2.0 and 2.35 where an aircraft seen in the last 4.5 minutes should be. Left out: rising lines,
   the same line on both sides (hum), lines that are there without the carrier (a whistle), and readings beside a stronger line. Seen that day at 13:55 and 14:07, 13 to 18 dB
-  under the carrier, -0.15 to -0.35 Hz/s; not compared with real flights. `aircraft.jsonl`, 10 days, a line for each time seen, `n` the aircraft. Section "Aircraft scatter" (`GET /api/aircraft`); guests see it, by the user's choice.
+  under the carrier, -0.15 to -0.35 Hz/s. `aircraft.jsonl`, 10 days, a line for each time seen, `n` the aircraft. Section "Aircraft scatter" (`GET /api/aircraft`); guests see it, by the user's choice.
+- Flights, by the user's choice (2026-12-26): `tools/adsb.py` asks an ADS-B receiver (dump1090 and the like) every 5 s and works out the Doppler shift of GB3NGI by way of each aircraft. The one within
+  4 Hz and 0.2 Hz/s together gets its name, unless another fits less than that much worse. At other moments than the right one a flight fits 4% of the time. On only with `"adsb"` (url; lat and lon,
+  else those of `"aprsis"`) in `station.json`. The receiver's clock may be wrong, its difference is measured. The position must be right: 4 km off was 10 Hz off. Guests do not get `km`, for it says where the station is.
 - Meteor pings, by the user's choice (2026-12-26): `tools/meteor.py`, on the PC, from the slice of GB3NGI, plain carrier only, 38 s of every 2 minutes. A second carrier 18 to 80 Hz beside it, 12 times
   the noise in 0.24 s, or the beacon itself 6 times stronger than in the 1.5 s before and after; shorter than 1.5 s. Noise alone, simulated: about one in two weeks. Left out: moments when the whole slice is
   1.5 times louder (bursts of 0.3 to 0.7 s, many an hour here), fading, aircraft. None in 18 cycles recorded that day. `meteors.jsonl`, 10 days. Only the beacon's path: not a count of all meteors.
@@ -662,7 +665,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
   through the whole chain
 - [x] SSTV: synthetic pictures in 36 modes, on the PC, 2026-12-25
 - [x] Aircraft scatter from GB3NGI, live, 2026-12-26, in slices recorded that day, and noted by the monitor itself at 15:43
-- [ ] Aircraft scatter compared with a known flight
+- [x] Aircraft scatter compared with real flights, 2026-12-26, by ADS-B: one airliner in four parts of the carrier, 16:25 to 16:27, each within 1.3 Hz and 0.11 Hz/s of what its position and speed give
 - [x] GB3NGI found in both cycles of a real recording, by the PC program, 2026-12-25: -10 dB
 - [x] The same live, through the board, 2026-12-25 07:40: -7 dB
 - [x] JT65B of GB3NGI decoded, 2026-12-26: 20 of 20 cycles recorded that day, by the PC program, and live at 15:08

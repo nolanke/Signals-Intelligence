@@ -1437,6 +1437,8 @@ def password():
                                 "place": "", "seconds": 1, "db": -30, "file": "t%d.wav" % i, "wave": [], "ctcss": [77.0], "dtmf": ["159"], "dcs": ["023"], "carrier": 120}) + "\n")
     with open(os.path.join(d, "t5.wav"), "wb") as f:
         f.write(b"RIFF" + bytes(60))
+    with open(os.path.join(d, "aircraft.jsonl"), "w") as f:
+        f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "n": 1, "doppler": 5.0, "drift": -0.1, "db": -15, "flight": "AAA1", "km": 40, "high": 4000}) + "\n")
     with open(os.path.join(d, "beacon.jsonl"), "w") as f:
         f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "db": -5.0, "hz": -45.0, "heard": True, "jt65": {"text": "x"}, "meteors": 1}) + "\n")
     with open(os.path.join(d, "digital.jsonl"), "w") as f:
@@ -1501,6 +1503,7 @@ def password():
         check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening", "aircraft")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"], ["entries"]])
         shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
         check("JT65 for guests too", [["jt65" in e or "meteors" in e for e in json.loads(ask("/api/beacon", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [[True], [True]])
+        check("distance not for guests", [("km" in e, e["flight"]) for k in (dict(cookie=cookie), dict(port=out, cookie=guest)) for e in json.loads(ask("/api/aircraft", **k)[1])["entries"]] == [(True, "AAA1"), (False, "AAA1")])
         check("meteors for guests too", [json.loads(ask("/api/meteors", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, True])
         check("carriers not for guests", [json.loads(ask("/api/carriers", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
         check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
@@ -1843,6 +1846,74 @@ def pictures():
         ok &= not lg.pictures() and not lg.counts["errors"]
     print("SSTV pictures, export, deleting, voice and noise: %s" % ("OK" if ok else "WRONG"))
     return ok
+
+
+def flights():
+    """The Doppler shift by way of an aircraft, against the change of the whole way in 0.2 s, with a receiver whose clock is wrong; the right flight of
+    three is found, and none when none or two fit. What a receiver may send that is not as it should be does no harm."""
+    import json, tempfile, adsb as F, radiolog as R
+    bad, here, t0 = [], (53.0, -7.0, 110), 1.8e9
+    R0 = 6371000.0
+
+    def way(lat, lon, h):
+        """On a round earth, m."""
+        def at(a, o, z):
+            a, o = math.radians(a), math.radians(o)
+            return (R0 + z) * math.cos(a) * math.cos(o), (R0 + z) * math.cos(a) * math.sin(o), (R0 + z) * math.sin(a)
+        return math.dist(at(lat, lon, h), at(*here)) + math.dist(at(lat, lon, h), at(*F.BEACON))
+
+    def plane(t, name, lat, lon, gs, track, up, feet):
+        """Where it is t s after the start, straight on."""
+        d = gs * 0.514444 * t / R0
+        return {"hex": name.lower(), "flight": name + "  ", "lat": lat + math.degrees(d * math.cos(math.radians(track))), "lon": lon + math.degrees(d * math.sin(math.radians(track)) / math.cos(math.radians(lat))),
+                "alt_geom": feet + up * t / 60, "gs": gs, "track": track, "baro_rate": up, "seen_pos": 1.5}
+    all = [("AAA1", 53.55, -7.1, 420, 115, 1500, 14000), ("BBB2", 53.9, -6.2, 450, 280, 0, 36000), ("CCC3", 53.2, -7.4, 300, 60, -900, 9000)]
+    f = F.Flights({"url": "", "lat": here[0], "lon": here[1]})
+    f.here = here
+    for t in range(0, 121, 5):
+        f.add({"now": t0 - 1771 + t, "aircraft": [plane(t - 1.5, *a) for a in all] + [{"hex": "dead"}, {"hex": "x", "lat": 53, "lon": -7, "alt_baro": "ground", "gs": 3, "track": 0, "seen_pos": 1}, {"lat": None, "lon": 1, "gs": 1, "track": 1, "seen_pos": 0}]}, t0 + t)
+    seen = {e[4]: e for e in f.expected(t0 + 60)}
+    for a in all:
+        w = [way(*(lambda q: (q["lat"], q["lon"], q["alt_geom"] * 0.3048))(plane(t, *a))) for t in (59.9, 60.1, 69.9, 70.1, 49.9, 50.1)]
+        hz, after, before = (-(w[i + 1] - w[i]) / 0.2 / (299792458 / 144.482e6) for i in (0, 2, 4))
+        e = seen.get(a[0])
+        if not e or abs(e[0] - hz) > 2 or abs(e[1] - (after - before) / 20) > 0.05:          # the true earth is not round
+            bad.append("%s: %.1f Hz, %.2f Hz/s, not %s" % (a[0], hz, (after - before) / 20, e))
+            continue
+        got = f.find(t0 + 60, e[0] + 1.5, e[1] + 0.05)
+        if not got or got["flight"] != a[0]:
+            bad.append("%s: %s" % (a[0], got))
+    a = seen["AAA1"]
+    if len(seen) != 3 or f.find(t0 + 60, a[0] + 9, a[1]) or f.find(t0 + 60, a[0], a[1] + 0.5) or f.find(t0 + 400, a[0], a[1]):
+        bad.append("one that is not there")
+    twin = F.Flights({"url": "", "lat": here[0], "lon": here[1]})
+    for t in range(0, 121, 5):
+        twin.add({"now": t0 + t, "aircraft": [plane(t - 1.5, *all[0]), dict(plane(t - 1.5, *all[0]), hex="z", flight="ZZZ9")]}, t0 + t)
+    if twin.find(t0 + 60, a[0], a[1]):
+        bad.append("two that fit")
+    for t in range(125, 246, 5):                        # its clock is put right
+        f.add({"now": t0 + t, "aircraft": [plane(t - 1.5, *a) for a in all]}, t0 + t)
+    e = {e[4]: e for e in f.expected(t0 + 180)}
+    if len(e) != 3 or (f.find(t0 + 180, *e["BBB2"][:2]) or {}).get("flight") != "BBB2":
+        bad.append("after its clock was put right: %s" % e)
+    f.add({"now": t0, "aircraft": []}, t0 + 9000)
+    if f.tracks:
+        bad.append("kept too long")
+    with tempfile.TemporaryDirectory() as d:
+        off = F.station(d)
+        for s, want in (({"adsb": {"url": "http://127.0.0.1:1/"}, "aprsis": {"lat": 1, "lon": 2}}, {"url": "http://127.0.0.1:1", "lat": 1, "lon": 2}), ({"adsb": {"url": "file:///x", "lat": 1, "lon": 2}}, None), ({"adsb": {"url": "http://x"}}, None), ({}, None)):
+            with open(os.path.join(d, "station.json"), "w") as g:
+                json.dump(s, g)
+            if F.station(d) != want or off:
+                bad.append("settings %s" % s)
+        log = R.AircraftLog(d)
+        for i, name in enumerate(("AAA1", None, "BBB2", "AAA1")):
+            log.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0 + 30 * i)), "n": 1, "doppler": 5.0 - i, "drift": -0.1, "db": -15, "flight": name, "km": name and 40 + i, "high": name and 4000}, t0)
+        s = R.AircraftLog(d).shown()[0]
+        if (s["flight"], s["km"], s["high"]) != ("AAA1", 43, 4000):
+            bad.append("shown %s" % s)
+    print("Flights by ADS-B: %s: %s" % (", ".join("%s %+.1f Hz %+.2f Hz/s" % (e[4], e[0], e[1]) for e in seen.values()), "WRONG: " + "; ".join(bad) if bad else "OK"))
+    return not bad
 
 
 def jt65b():

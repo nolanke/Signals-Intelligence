@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aircraft, aprsis, beacon, calls, dsplink as L, interference, jt65, mentions, meteor, oscarwatch, packetmap, sstv, weak, wspr, wsprnet
+import adsb, aircraft, aprsis, beacon, calls, dsplink as L, interference, jt65, mentions, meteor, oscarwatch, packetmap, sstv, weak, wspr, wsprnet
 import pskreporter as P
 import training
 from isspass import place
@@ -793,7 +793,7 @@ class Records:
                 for line in f:
                     try:
                         e = json.loads(line)
-                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum", "key", "jt65", "meteors") else e[k] for k in self.KEYS})
+                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum", "key", "jt65", "meteors", "flight", "km", "high") else e[k] for k in self.KEYS})
                     except (ValueError, KeyError, TypeError):
                         pass
         except OSError:
@@ -1038,8 +1038,13 @@ class WeakLog(Records):
 
 
 class AircraftLog(Records):
-    """Reflections of GB3NGI by aircraft, see aircraft.py. One line for each time one is seen; n: the number of the aircraft."""
-    NAME, KEYS = "aircraft.jsonl", ("time", "n", "doppler", "drift", "db")
+    """Reflections of GB3NGI by aircraft, see aircraft.py. One line for each time one is seen; n: the number of the aircraft; flight, km from here, high in m: see adsb.py, None: not known."""
+    NAME, KEYS = "aircraft.jsonl", ("time", "n", "doppler", "drift", "db", "flight", "km", "high")
+
+    def __init__(self, folder=FOLDER):
+        Records.__init__(self, folder)
+        self.flights = adsb.Flights(adsb.station(folder))
+        self.flights.start()
 
     def look(self, x, hz, at, rest=None):
         """x: one cycle that began at `at`; hz: where the beacon is."""
@@ -1050,10 +1055,11 @@ class AircraftLog(Records):
                 last = {v["n"]: v for v in self.list[-20:]}
             n = aircraft.goes_on([(k, time.mktime(time.strptime(v["time"], "%Y-%m-%d %H:%M:%S")), v["doppler"], v["drift"]) for k, v in last.items()], t, e)
             if n or sure:
-                self.put(dict(e, time=stamp(t), n=n or max(last, default=0) + 1), t)
+                self.put(dict(e, time=stamp(t), n=n or max(last, default=0) + 1, **(self.flights.find(t, e["doppler"], e["drift"]) or dict.fromkeys(("flight", "km", "high")))), t)
 
     def shown(self, n=100):
-        """One entry for each aircraft, newest first. crossed: about when its Doppler shift went through 0, if that was within 3 minutes."""
+        """One entry for each aircraft, newest first. crossed: about when its Doppler shift went through 0, if that was within 3 minutes.
+        flight: the one it fitted most often, km and high when it fitted last."""
         out = {}
         for e in self.newest(1000)[::-1]:
             out.setdefault(e["n"], []).append(e)
@@ -1063,6 +1069,9 @@ class AircraftLog(Records):
             if near["drift"] < 0 and abs(near["doppler"] / near["drift"]) <= 180:
                 crossed = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.mktime(time.strptime(near["time"], "%Y-%m-%d %H:%M:%S")) - near["doppler"] / near["drift"]))
             all.append({"time": seen[0]["time"], "last": seen[-1]["time"], "seen": len(seen), "from": seen[0]["doppler"], "to": seen[-1]["doppler"], "drift": near["drift"], "db": max(e["db"] for e in seen), "crossed": crossed})
+            names = [e["flight"] for e in seen if e["flight"]]
+            name = max(names, key=names.count) if names else None
+            all[-1].update(next(({k: e[k] for k in ("flight", "km", "high")} for e in seen[::-1] if name and e["flight"] == name), dict.fromkeys(("flight", "km", "high"))))
         return all
 
 

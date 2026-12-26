@@ -178,8 +178,8 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
   </section>
   <section id="aircraft">
     <h2 class="grp"><button data-fold="aircraft" aria-expanded="false" aria-controls="aircraftbox"><i></i>Aircraft scatter <span class="sum" id="aircraftsum"></span></button></h2>
-    <div class="fold" id="aircraftbox" hidden><p class="note" style="margin:0 0 10px">Aircraft that reflect the beacon GB3NGI: a weak second carrier beside it, whose Doppler shift falls all the time. It is above the beacon before the aircraft crosses the line between the beacon and here, and below it afterwards. The beacon sends a plain carrier for 38 s of every 2 minutes, so some are missed. The time of the crossing is an estimate from the shift and its drift.</p>
-    <div class="scroll tall"><table class="act osc wspr"><thead><tr><th>Time</th><th class="num">Doppler shift</th><th class="num">Drift</th><th class="num">Under the beacon</th><th>Crossed the path</th></tr></thead><tbody id="aircraftrows"></tbody></table></div></div>
+    <div class="fold" id="aircraftbox" hidden><p class="note" style="margin:0 0 10px">Aircraft that reflect the beacon GB3NGI: a weak second carrier beside it, whose Doppler shift falls all the time. It is above the beacon before the aircraft crosses the line between the beacon and here, and below it afterwards. The beacon sends a plain carrier for 38 s of every 2 minutes, so some are missed. The time of the crossing is an estimate from the shift and its drift. The flight is the one whose position and speed, as it sends them by ADS-B, give this shift and drift; about one in 25 can be wrong. No name: none fits, or two do.</p>
+    <div class="scroll tall"><table class="act osc wspr"><thead><tr><th>Time</th><th class="num">Doppler shift</th><th class="num">Drift</th><th class="num">Under the beacon</th><th>Crossed the path</th><th>Flight</th></tr></thead><tbody id="aircraftrows"></tbody></table></div></div>
   </section>
   <section id="meteors" hidden>
     <h2 class="grp"><button data-fold="meteors" aria-expanded="false" aria-controls="meteorsbox"><i></i>Meteor pings <span class="sum" id="meteorssum"></span></button></h2>
@@ -684,7 +684,7 @@ function carriers(p) {
 function planes(p) {
   sum("aircraft", p.entries);
   var hz = function (v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v), 1); };
-  $("aircraftrows").innerHTML = p.entries.map(function (e) { return "<tr><td>" + esc(e.time) + (e.last === e.time ? "" : " to " + esc(e.last.slice(11))) + '</td><td class="num">' + hz(e.from) + (e.seen > 1 ? " to " + hz(e.to) : "") + ' Hz</td><td class="num">' + hz(e.drift).replace(/[\d.]+$/, fmt(Math.abs(e.drift), 2)) + ' Hz/s</td><td class="num">' + fmt(-e.db) + " dB</td><td>" + (e.crossed ? "about " + esc(e.crossed.slice(11)) : "") + "</td></tr>"; }).join("") ||
+  $("aircraftrows").innerHTML = p.entries.map(function (e) { return "<tr><td>" + esc(e.time) + (e.last === e.time ? "" : " to " + esc(e.last.slice(11))) + '</td><td class="num">' + hz(e.from) + (e.seen > 1 ? " to " + hz(e.to) : "") + ' Hz</td><td class="num">' + hz(e.drift).replace(/[\d.]+$/, fmt(Math.abs(e.drift), 2)) + ' Hz/s</td><td class="num">' + fmt(-e.db) + " dB</td><td>" + (e.crossed ? "about " + esc(e.crossed.slice(11)) : "") + "</td><td>" + (e.flight ? "<b>" + esc(e.flight) + "</b><br><small>" + fmt(e.high) + " m up" + (e.km === undefined ? "" : ", " + fmt(e.km) + " km from here") + "</small>" : "") + "</td></tr>"; }).join("") ||
     '<tr><td colspan="5"><small>No aircraft noted yet.</small></td></tr>';
 }
 function pics(p) {                                          /* drawn anew only for a new picture */
