@@ -648,7 +648,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [x] DTMF, 1750 Hz and DCS on core 3 of the board, 2026-12-26: synthetic, same as the PC; 5.1% of core 3 with three channels, 6 to 7% with four
 - [ ] DTMF, 1750 Hz or DCS of a real station, live
 - [x] Weak carriers on repeater inputs, on core 0 of the board, 2026-12-26: two synthetic ones, same as the PC
-- [ ] A weak carrier on a repeater input, live
+- [x] A weak carrier on a repeater input, live, 2026-12-26: 2.5 s, below the squelch, the repeater came on too
 - [x] Starts of transmissions on core 0 of the board, 2026-12-26: three synthetic ones, same as the PC
 - [ ] Stations told apart by their fingerprints, by their starts, and by the spectrum of a bare carrier
 - [x] A station heard on the input of a repeater
@@ -658,7 +658,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
   through the whole chain
 - [x] SSTV: synthetic pictures in 36 modes, on the PC, 2026-12-25
-- [x] Aircraft scatter from GB3NGI, live, 2026-12-26, in slices recorded that day
+- [x] Aircraft scatter from GB3NGI, live, 2026-12-26, in slices recorded that day, and noted by the monitor itself at 15:43
 - [ ] Aircraft scatter compared with a known flight
 - [x] GB3NGI found in both cycles of a real recording, by the PC program, 2026-12-25: -10 dB
 - [x] The same live, through the board, 2026-12-25 07:40: -7 dB

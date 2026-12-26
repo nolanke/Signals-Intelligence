@@ -49,7 +49,7 @@ def lines(f, sure, rest=None):
             continue                                    # another reading of a stronger line, or across it
         known.append((hz, s))
         i = int(round((-hz) / BIN)) + e - lo
-        if s > STEEP or max((sums[-s] if -s in sums else sums[0.0])[i - 2:i + 3]) - 1 > 0.5 * (v - 1):
+        if s > STEEP or max((sums[-s] if -s in sums else sums[0.0])[max(0, i - 2):i + 3]) - 1 > 0.5 * (v - 1):
             continue                                    # rising, or the same on the other side: hum on the carrier
         out.append((v, hz, s))
     return out[:5]

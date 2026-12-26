@@ -1933,7 +1933,7 @@ def pings():
 def scatter():
     """Aircraft beside the beacon's carrier: one that crosses the path is found, on both sides, as one; a carrier alone, a whistle, hum on
     both sides and a line that rises are not."""
-    import tempfile, beacon as B, radiolog as R
+    import tempfile, aircraft as A, beacon as B, radiolog as R
     rnd, bad, n, day = random.Random(8), [], R.BeaconLog.CYCLE, 1798200000 // 120 * 120
     noise = [complex(rnd.gauss(0, 70), rnd.gauss(0, 70)) for _ in range(n)]
     amp = lambda db: math.sqrt(9800 * 500 / B.RATE * 10 ** (db / 10.0))
@@ -1949,6 +1949,11 @@ def scatter():
                 if not keyed or 64 < t < 90 or 103 < t:
                     x[k] += a * cmath.exp(1j * (first + 2 * math.pi * ((hz - 45) * (t - 77.25) + slope / 2 * (t - 77.25) ** 2)))
         return x
+    for bin in [-340, -339, 339, 340] + list(range(-341, 342, 11)):        # a line anywhere, also at both ends of what is searched
+        f = [[1.0 + (6 if j == 445 + bin else 0) for j in range(891)] for _ in range(60)]
+        got = [round(h / A.BIN) for _, h, _ in A.lines(f, 2.45)]
+        if got[:1] != ([bin] if 7 < abs(bin) <= int(A.FAR / A.BIN) else []):
+            bad.append("line at %d: %s" % (bin, got))
     with tempfile.TemporaryDirectory() as d:
         log = R.AircraftLog(d)
         for i, (what, lines) in enumerate((("the carrier alone", []), ("a whistle", [(-15, 60, 0, False)]), ("hum", [(-15, 50, 0, True), (-15, -50, 0, True)]), ("a rising line", [(-14, -90, 0.6, True)]))):
