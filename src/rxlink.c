@@ -10,9 +10,11 @@ sb_out_t g_sb_out[SB_OUT];
 sb_stat_t g_sb_stat;
 qp_msg_t g_qp_out[QP_OUT];
 qp_stat_t g_qp_stat;
+tn_msg_t g_tn_out[TN_OUT];
+tn_stat_t g_tn_stat;
 #endif
 static rx_block_t l_b;
-static uint32_t l_sent[4], l_half[4], l_phase, l_up;
+static uint32_t l_sent[4], l_half[4], l_phase, l_up, l_tone;
 
 void rx_link_init(void)
 {
@@ -20,7 +22,10 @@ void rx_link_init(void)
     static const cr_stat_t k_cr = { 0, 0, 0, 0, 0, 0 };
     static const sb_stat_t k_sb = { 0, 0, 0, 0, 0 };
     static const qp_stat_t k_qp = { 0, 0, 0, 0, 0, 0, 0 };
+    static const tn_stat_t k_tn = { 0, 0, 0, 0, 0 };
     int i;
+    for (i = 0; i < TN_OUT; i++) g_tn_out[i].seq = 0;
+    share_push(&g_tn_stat, &k_tn, SHARE_WORDS(tn_stat_t), 0);
     for (i = 0; i < FT_OUT; i++) g_ft_out[i].seq = 0;
     for (i = 0; i < CR_OUT; i++) g_cr_out[i].seq = 0;
     for (i = 0; i < QP_OUT; i++) g_qp_out[i].seq = 0;
@@ -68,6 +73,14 @@ void rx_send(int core, const int16_t *iq, uint32_t block)
     int i;
     for (i = 0; i < RX_BLK; i++) l_b.iq[i] = (uint32_t)(uint16_t)iq[2 * i] | (uint32_t)(uint16_t)iq[2 * i + 1] << 16;
     go(core, block);
+}
+
+void tn_send(void *audio)
+{
+    uint32_t *w = (uint32_t *)audio, power = w[2];
+    w[2] = ++l_tone;
+    share_push(&g_tn_in[l_tone % TN_IN], w, SHARE_WORDS(tn_block_t), 3);
+    w[2] = power;
 }
 
 uint32_t rx_inject(int core, uint32_t half, const uint8_t *p)

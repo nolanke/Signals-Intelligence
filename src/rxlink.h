@@ -78,10 +78,25 @@ typedef struct {
     uint32_t sum;
 } qp_stat_t;
 
+/* CTCSS, also on core 3 (tone.c): the audio of every open FM channel */
+#define TN_IN  6
+#define TN_OUT 8
+#define TN_PCM 320                      /* samples at 12.5 kS/s, MON_AUDIO */
+typedef struct { uint32_t ch, block, seq, pcm[TN_PCM / 2], sum; } tn_block_t;   /* as mon_audio_t, with seq in place of the power */
+typedef struct {
+    uint32_t seq, block;                /* block in which it was sure */
+    uint32_t ch, tone;                  /* channel index; standard tone, 1/10 Hz */
+    uint32_t chz, dev;                  /* as measured, 1/100 Hz; deviation, Hz */
+    uint32_t sum;
+} tn_msg_t;
+typedef struct { uint32_t blocks, lost, busy, messages, sum; } tn_stat_t;
+
 #ifdef _TMS320C6X
 #define g_ft_out  ((ft_msg_t *)0x00800000u)             /* on core 0 */
 #define g_cr_out  ((cr_msg_t *)0x00800900u)
+#define g_tn_out  ((tn_msg_t *)0x00800E00u)
 #define g_ft_stat (*(ft_stat_t *)0x00800F00u)
+#define g_tn_stat (*(tn_stat_t *)0x00800F60u)
 #define g_cr_stat (*(cr_stat_t *)0x00800F40u)
 #define g_sb_stat (*(sb_stat_t *)0x00800F80u)
 #define g_sb_out  ((sb_out_t *)0x00801000u)
@@ -89,6 +104,7 @@ typedef struct {
 #define g_qp_out  ((qp_msg_t *)0x00802000u)
 #define g_ft_in   ((rx_block_t *)0x00801000u)           /* on core 2 */
 #define g_cr_in   ((rx_block_t *)0x00801000u)           /* on core 3 */
+#define g_tn_in   ((tn_block_t *)0x00800000u)           /* on core 3 */
 #define g_sb_in   ((rx_block_t *)0x00801000u)           /* on core 4 */
 #define g_qp_in   ((rx_block_t *)0x00801000u)           /* on core 5 */
 #else
@@ -100,6 +116,9 @@ extern sb_out_t g_sb_out[SB_OUT];
 extern sb_stat_t g_sb_stat;
 extern qp_msg_t g_qp_out[QP_OUT];
 extern qp_stat_t g_qp_stat;
+extern tn_msg_t g_tn_out[TN_OUT];
+extern tn_stat_t g_tn_stat;
+extern tn_block_t g_tn_in[TN_IN];
 extern rx_block_t g_ft_in[RX_IN], g_cr_in[RX_IN], g_sb_in[RX_IN], g_qp_in[RX_IN];
 #endif
 
@@ -110,6 +129,7 @@ int sb_take(uint32_t block, uint32_t *w);               /* w: sb_out_t without t
 void rx_phase(uint32_t pos);            /* where in the 15 s block 0 began, or RX_NONE */
 void rx_up(int up);                     /* core 4's channel is 5 kHz above its step */
 void rx_send(int core, const int16_t *iq, uint32_t block);
+void tn_send(void *audio);              /* a mon_audio_t */
 uint32_t rx_inject(int core, uint32_t half, const uint8_t *iq);     /* 320 samples of a test signal; next wanted */
 /* Core 2. poll: 0: nothing to do, 2: reported a message */
 void ft_init(void);
@@ -117,6 +137,8 @@ int ft_poll(void);
 /* Core 3 */
 void cr_init(void);
 int cr_poll(void);
+void tn_init(void);
+int tn_poll(void);
 /* Core 4 */
 void sb_init(void);
 int sb_poll(void);

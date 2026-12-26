@@ -625,7 +625,7 @@ def net_test():
     if run(host_cc() + ["-std=c89", "-Wall", "-Wextra", "-pedantic", "-Werror", "-O1", "-Isrc",
                         "tests/net_host.c", "src/net.c", "src/netapp.c", "src/ddc.c", "src/aprs.c",
                         "src/monitor.c", "src/packet.c", "src/rxlink.c", "src/share.c",
-                        "src/cwrx.c", "src/cw.c", "src/ssb.c", "src/qpsk.c", "src/kernels.c"] + objs + ["-o", exe]):
+                        "src/cwrx.c", "src/cw.c", "src/tone.c", "src/ssb.c", "src/qpsk.c", "src/kernels.c"] + objs + ["-o", exe]):
         sys.exit("PC build failed")
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import net_test as T
@@ -653,6 +653,7 @@ def net_test():
         ok &= T.packets(h)
         ok &= T.slipped(h)
         ok &= T.held(h)
+        ok &= T.tones(h)
         ok &= T.slow(h)
         if not lose:                                    # these answers are asked for until they come
             ok &= T.ft8(h)
@@ -669,7 +670,7 @@ def net_dsp():
     cl6x("net", ["src/net_main.c", "src/emac_c6472.c", "src/net.c", "src/netapp.c",
                  "src/ddc.c", "src/aprs.c", "src/monitor.c", "src/packet.c", "src/rxlink.c", "src/share.c",
                  "src/kernels.c"])
-    cl6x("cwrx", ["src/cwrx_main.c", "src/cwrx.c", "src/cw.c", "src/kernels.c", "src/share.c"], "link/c6472_rx.cmd")
+    cl6x("cwrx", ["src/cwrx_main.c", "src/cwrx.c", "src/cw.c", "src/tone.c", "src/kernels.c", "src/share.c"], "link/c6472_rx.cmd")
     cl6x("ssb", ["src/ssb_main.c", "src/ssb.c", "src/share.c"], "link/c6472_rx.cmd")
     cl6x("qpsk", ["src/qpsk_main.c", "src/qpsk.c", "src/aprs.c", "src/share.c"], "link/c6472_rx.cmd")
     cl6x("ft8", ["src/ft8_main.c", "src/ft8.c", "src/ft8fine.c", "src/share.c"] + FT_LIB, "link/c6472_rx.cmd",
@@ -686,6 +687,7 @@ def net_board():
     ok &= T.packets(T.L.UdpLink())
     ok &= T.slipped(T.L.UdpLink())
     ok &= T.held(T.L.UdpLink())
+    ok &= T.tones(T.L.UdpLink())
     ok &= T.slow(T.L.UdpLink())
     ok &= T.ft8(T.L.UdpLink())
     ok &= T.cw(T.L.UdpLink())

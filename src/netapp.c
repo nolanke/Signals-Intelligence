@@ -156,7 +156,7 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
         put32(out + 12, f->len); put32(out + 16, f->at);
         for (i = 0; i < f->len; i++) out[20 + i] = f->data[i];
         return 20 + f->len;
-    } else if (type >= 5 && type <= 15) {
+    } else if (type >= 5 && type <= 16) {
         if (a_mode != 2 || b != a_session) return 0;
         if (type == 5) {
             int8_t list[2 * MON_CH];
@@ -187,6 +187,7 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
             }
             if (type == 12) return record(out, a, &g_ft_stat, SHARE_WORDS(ft_stat_t), &g_ft_out[a % FT_OUT], SHARE_WORDS(ft_msg_t));
             if (type == 13) return record(out, a, &g_cr_stat, SHARE_WORDS(cr_stat_t), &g_cr_out[a % CR_OUT], SHARE_WORDS(cr_msg_t));
+            if (type == 16) return record(out, a, &g_tn_stat, SHARE_WORDS(tn_stat_t), &g_tn_out[a % TN_OUT], SHARE_WORDS(tn_msg_t));
             if (type == 15) return record(out, a, &g_qp_stat, SHARE_WORDS(qp_stat_t), &g_qp_out[a % QP_OUT], SHARE_WORDS(qp_msg_t));
             if (type == 14) {
                 uint32_t s[5];

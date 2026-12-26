@@ -192,6 +192,9 @@ function get(url) {
 function span(s) { var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? h + " h " + m + " min" : m ? m + " min" : fmt(s) + " s"; }
 
 /* SSB stations are off the channel; the DSP finds out by how much. */
+function ctcss(e) {                                         /* the low tone under the voice */
+  return e.ctcss ? '<br><small title="CTCSS tone under the voice">' + e.ctcss.map(function (v) { return fmt(v, 1); }).join(", ") + " Hz tone</small>" : "";
+}
 function tuned(e) {
   if (!e.tuned) return "";
   return '<br><small title="Tuned by the DSP from the pitch of the voice' + (e.tuned_sure ? "" : ". Not certain") + '">' + e.tuned.map(function (v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + " Hz"; }).join(" and ") + (e.tuned_sure ? "" : " ?") + '</small>';
@@ -204,7 +207,7 @@ function wave(e) {
     '</g><g class="done" style="clip-path:inset(0 100% 0 0)">' + p + '</g></svg><span class="cap"></span></span>';
 }
 function row(e) {
-  return '<tr data-id="' + esc(e.id) + '" data-g="' + esc(e.channel) + '" data-s="' + e.seconds + '"><td>' + esc(e.time) + '</td><td><b>' + esc(e.channel) + '</b></td><td class="num">' + fmt(e.mhz, 4) + tuned(e) +
+  return '<tr data-id="' + esc(e.id) + '" data-g="' + esc(e.channel) + '" data-s="' + e.seconds + '"><td>' + esc(e.time) + '</td><td><b>' + esc(e.channel) + '</b></td><td class="num">' + fmt(e.mhz, 4) + tuned(e) + ctcss(e) +
     '</td><td class="num">' + fmt(e.seconds, 1) + ' s</td><td class="num">' + fmt(e.db, 1) + ' dB</td><td><button class="play" aria-label="Play ' + esc(e.channel + " " + e.time) + '">&#9654;</button>' +
     wave(e) + '<div class="said"></div></td><td><a class="save" href="/api/audio?id=' + encodeURIComponent(e.id) + '" download="' + esc(e.id) + '.wav" aria-label="Download ' + esc(e.channel + " " + e.time) + '">Download</a></td></tr>';
 }
@@ -529,7 +532,7 @@ function latest(k, list) {                                  /* who was heard las
   if (who) $(k + "sum").textContent += " · most recent " + who.from;
 }
 /* A small bar for each DSP core: how much of its time is used. */
-var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW", "SSB, tuned by itself", "3600 baud packets"];
+var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW and CTCSS tones", "SSB, tuned by itself", "3600 baud packets"];
 function cores(s, c) {                                      /* c: load of the PC, null: not known yet, false: not told */
   var v = [s.load].concat(s.loads || []), t = s.load === undefined ? [] : CORES.map(function (d, i) {
     return "Core " + i + ", " + d + ": " + (v[i] === undefined ? "idle" : v[i] < 1 ? "under 1%" : fmt(v[i]) + "%"); });

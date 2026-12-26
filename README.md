@@ -123,9 +123,11 @@ Benchmark:
 - [x] APRS on 144.800 MHz
 - [x] 3600 baud packet and 1200 baud identification on 144.950 MHz, and reports to the OARC packet map
 - [x] Beacon GB3NGI
+- [x] APRS packets passed on to APRS-IS
 
 Only with synthetic signals so far:
 
+- [ ] CTCSS tones of FM signals
 - [ ] SSTV pictures
 - [x] Packets from a satellite, SONATE-2, on 145.825 MHz
 - [ ] Packets from the ISS

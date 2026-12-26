@@ -85,8 +85,9 @@ class Radio(L.Client):
         self.half, self.slip = [[], []], 0
         self.packet, self.got, self.core1 = None, 0, {}
         self.slow = []                                  # (block, samples) for beacon.py
-        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0}, None
+        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0}, None
         self.core2, self.core3, self.core4, self.core5, self.parts = {}, {}, {}, {}, {}
+        self.core3b = {}                                # CTCSS, on core 3 too
 
     def _take(self, d):
         kind = L.Client._take(self, d)
@@ -103,7 +104,7 @@ class Radio(L.Client):
             self.half_next = struct.unpack_from("<I", d, 8)[0]
         elif kind == 0x8E and len(d) >= 32:
             self.core4 = dict(zip(("late", "blocks", "lost", "busy", "tune"), struct.unpack_from("<5I", d, 12)))
-        elif kind in (0x8C, 0x8D, 0x8F):
+        elif kind in (0x8C, 0x8D, 0x8F, 0x90):
             self.rec = d[8:]
         return kind
 
@@ -119,6 +120,7 @@ class Radio(L.Client):
         self.ft8(first=True)
         self.cw(first=True)
         self.qpsk(first=True)
+        self.tones(first=True)
         self.ssb()
         self.parts.clear()
 
@@ -230,6 +232,14 @@ class Radio(L.Client):
         for d in self._records(15, ("blocks", "lost", "busy", "messages", "syncs", "bad"), self.core5, 12 + 1040, 8, first):
             block, n, how = struct.unpack_from("<3I", d)
             out.append((d[12:12 + n], block, how & 255, how >> 8 & 255, bool(how >> 16)))
+        return out
+
+    def tones(self, first=False):
+        """New CTCSS tones from core 3 as (block, channel, standard tone in Hz, as measured, deviation in Hz)."""
+        out = []
+        for d in self._records(16, ("blocks", "lost", "busy", "messages"), self.core3b, 20, 8, first):
+            block, ch, tone, chz, dev = struct.unpack_from("<5I", d)
+            out.append((block, ch, tone / 10.0, chz / 100.0, dev))
         return out
 
     def fetch_audio(self):
@@ -981,18 +991,27 @@ class Log:
                 if end or len(t["blocks"]) >= self.MAX_BLOCKS:
                     self.close(c)
             return
-        t = self.open.get(c)
+        t, tones = self.open.get(c), None
         if t and c in PICTURES and 0 < block - t["next"] <= self.GAP:      # lost ones: keep the time, or the picture shifts
             t["blocks"] += [(0, array.array("h", bytes(2 * AUDIO)))] * (block - t["next"])
             t["next"] = block
         if t and (block != t["next"] or len(t["blocks"]) >= (self.MAX_PICTURES if c in PICTURES else self.MAX_BLOCKS)):
+            tones = t.get("ctcss") if block == t["next"] else None              # only cut for its length
             self.close(c)
             t = None
         if not t:
             t = self.open[c] = {"start": time.time() - BLOCK_S, "blocks": [], "power": 0}
+            if tones:
+                t["ctcss"] = tones[-1:]
         t["blocks"].append((sig, pcm))
         t["next"] = block + 1
         t["power"] = max(t["power"], power)
+
+    def ctcss(self, block, c, hz):
+        """A CTCSS tone (tone.c) goes with the recording that has this block."""
+        t = self.open.get(c)
+        if c != SSB and t and t["next"] - len(t["blocks"]) <= block <= t["next"] + 8 and hz not in t.setdefault("ctcss", []):
+            t["ctcss"].append(hz)
 
     def close(self, c):
         t = self.open.pop(c)
@@ -1130,6 +1149,8 @@ class Log:
                     f.write(sstv.png(p["w"], p["h"], rgb))
                 e["pictures"].append(dict(p, time=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"] + p["at"]))))
             self.counts["pictures"] += len(found)
+        if t.get("ctcss"):
+            e["ctcss"] = t["ctcss"]
         if t.get("tuned"):
             hz, e["tuned_sure"] = stations(t["tuned"])
             e["tuned"] = [int(round((v - self.beacon.offset()) / 10.0)) * 10 for v in hz]
@@ -1409,6 +1430,8 @@ class Monitor:
                         if clock.old is not None:       # else its time is not known well yet
                             self.log.beacon.add(n, x, clock.start())
                     r.slow.clear()
+                    for v in r.tones():
+                        self.log.ctcss(*v[:3])
                     self.log.tick(int(r.status.next * 7 / 640) - 4)
                 if r.seq % 800 == 0:
                     r.ask(7, 0, r.session)
@@ -1442,7 +1465,9 @@ class Monitor:
                     self.levels = [(dbfs(v[0]), v[2]) for v in r.levels[:len(CHANNELS)]]
                     self.levels[SSB] = (self.log.gate.db, self.log.gate.hang > 0)
                     sec = r.seq * 672.0 / RATE
-                    busy = load.add(sec, [r.status.kcycles] + [c.get("busy", 0) for c in (r.core1, r.core2, r.core3, r.core4, r.core5)])
+                    busy = [r.status.kcycles] + [c.get("busy", 0) for c in (r.core1, r.core2, r.core3, r.core4, r.core5)]
+                    busy[3] += r.core3b.get("busy", 0)
+                    busy = load.add(sec, busy)
                     self.stats = {"seconds": round(sec), "load": busy[0], "loads": busy[1:],
                                   "ssb": {"lost": since(r.core4, c4, "lost"), "late": r.core4.get("late", 0)},
                                   "ft8": {"slots": since(r.core2, c2, "slots"), "lost": since(r.core2, c2, "lost"),

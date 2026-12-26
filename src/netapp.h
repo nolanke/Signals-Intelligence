@@ -29,6 +29,7 @@
                                if there is such a message, ft_msg_t from block to text
        13 CW     the same with 0x8D, cr_stat_t and cr_msg_t
        15 QPSK   the same with 0x8F, qp_stat_t and qp_msg_t
+       16 TONE   the same with 0x90, tn_stat_t and tn_msg_t
        14 SSB    a = 0  -> magic, 0x8E, 0, blocks core 4 made too late, sb_stat_t
                  without its sum. The audio comes with 6
    STATUS words: magic, type, next sequence, frames (mode 2: audio blocks),

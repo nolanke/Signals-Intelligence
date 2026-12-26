@@ -293,6 +293,12 @@ No `login.json`: no password.
   Without a right CRC a packet counts only if nothing had to be repaired, and is not reported. `qpsk.jsonl`, 10 days. A receiver
   that has it without a right CRC waits 2 blocks for the others, else a good copy is lost. The stations also
   identify in 1200 baud AFSK: core 1 decodes that as a third channel. These are in the same list, not reported to the map.
+- CTCSS: `src/tone.c` on core 3 finds the low tone under the voice of the FM channels, by the user's choice (2026-12-26); core 0
+  sends it the audio of every open one (`tn_send()`). 1250 S/s, the 50 standard tones every 0.5 s over the last 1.024 s; two looks in a
+  row must agree, so 1.6 s are needed. At least 100 Hz of deviation, steady, and within 0.5% + 0.3 Hz: 150 Hz of
+  mains hum is not taken for 151.4. 100, 180, 200 and 250 Hz of hum would be. It goes with its recording (`"ctcss"` in log.jsonl), to guests too.
+  PC trial: all 50 tones at 300 Hz and more under voice, 2 of 450 missed in 3 s; none found in 20 minutes of voice and noise.
+  Repeaters here send one: older recordings have 77.0 on RV50, RV56 and RV62, 67.0 on RV52, 110.9 on RV59, 123.0 on RV60, 88.5 on V17.
 - APRS-IS: `tools/aprsis.py` passes the packets of 144.800 and 145.825 on to euro.aprs2.net, and so to
   aprs.fi, by the user's choice (2026-12-26). On only with `"aprsis"` (callsign, passcode, lat, lon) in `station.json`;
   never put these in the repository. Receive only (`qAO`); not passed on: TCPIP, TCPXX, NOGATE, RFONLY, queries, third-party
@@ -350,10 +356,10 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 
 | Core | Image | Job | Code | Tables | Data | Stack, heap | L2 free | Load, live | Load, board test |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 528 | 8 | 2.5 | 64% | 169 of 260 cycles per sample |
-| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 2.5 | 2.5% | 2.7% |
+| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 528 | 8 | 1.9 | 64% | 169 of 260 cycles per sample |
+| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 1.9 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
-| 3 | cwrx | CW | 14 + 12 | 3 | 301 | 16 | 237 | 2.3% | 2.4% |
+| 3 | cwrx | CW and CTCSS | 17 + 14 | 3 | 344 | 16 | 188 | 2.3% | 2.4%, and 0.3% for four FM channels |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
 | 5 | qpsk | 3600 baud packet | 18 + 3 | 3 | 210 | 16 | 334 | 40%, searching noise | 10.6% on clean signals |
 
@@ -542,6 +548,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - [x] Page opened from an external location, 2026-12-24, says the user
 - [x] APRS-IS takes the login and a packet heard live, 2026-12-26 01:16: EI2LLP
 - [ ] A packet passed on by us seen on aprs.fi
+- [x] CTCSS on core 3 of the board, 2026-12-26: three synthetic tones under voice, same as the PC, and none from hum
+- [ ] A CTCSS tone of a real station, live
 - [ ] A watch list email received
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
   through the whole chain

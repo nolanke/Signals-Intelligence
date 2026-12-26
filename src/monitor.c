@@ -184,6 +184,7 @@ static void demod(int c, int sig)
     o->block = m_block;
     o->power = g_mon_level[c].power;
     g_mon_hash = h;
+    if (g_mon_level[c].mode == MON_FM) tn_send(o);
     g_mon_count++;
 }
 

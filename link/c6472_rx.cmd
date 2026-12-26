@@ -1,5 +1,5 @@
 /* The programs of cores 2 to 5, each in its own L2 (SPRS612G table 2-2). The first 4 KB are
-   not used, then come the blocks core 0 writes: see src/rxlink.h. SL2 is one RAM for all cores
+   for the audio of tone.c on core 3, then come the blocks core 0 writes: see src/rxlink.h. SL2 is one RAM for all cores
    (SPRS612G section 5.1, port 1); only core 2 uses it, so its cache needs no care. */
 -stack 0x4000
 -heap  0x100

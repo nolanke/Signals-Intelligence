@@ -1592,6 +1592,44 @@ def packets(link):
     return ok
 
 
+def tones(link):
+    """CTCSS on core 3: the tones under voice or another tone on four channels at once (five opening together
+    count as overload), and none where there is only a voice with 150 Hz hum. Each goes with its own recording."""
+    import tempfile, radiolog as R
+    want = {"S20": 77.0, "RV59": 110.9, "RV62": 254.1}
+    if "ctcss" not in _mon:
+        v, n = speech(), 37500
+        w = lambda f: 2 * math.pi * f / 12500
+        voice = [0.7 * (v[k % len(v)] if v else math.sin(w(1000) * k)) for k in range(n)]
+        low = lambda f, hz, on: [0.7 * on[k] + hz / 2500.0 * math.sin(w(f) * k) for k in range(n)]
+        _mon["ctcss"] = fm_channels([(145.5, 12, low(77.0, 600, voice)), (145.7375, 8, low(110.9 * 1.003, 350, voice)),
+                                     (145.775, 8, low(254.1, 500, [math.sin(w(1000) * k) for k in range(n)])),
+                                     (145.3, 8, low(150.0, 500, voice))], 3) + fm_channels([], 0.8)
+    r, u, got = R.Radio(link), _mon["ctcss"], []
+    r.open()
+    was = dict(r.core3b)
+    with tempfile.TemporaryDirectory() as d:
+        lg = R.Log(d)
+        for i in range(0, len(u), R.CHUNK):
+            r.data(u[i:i + R.CHUNK])
+            if r.seq % 200 == 0:
+                r._drain(r.WINDOW)
+                for a in r.fetch_audio():
+                    lg.add(*a)
+                for t in r.tones():
+                    got.append(t)
+                    lg.ctcss(*t[:3])
+        kept = {R.CHANNELS[c][0]: t.get("ctcss") for c, t in lg.open.items() if t.get("ctcss")}
+    heard = {R.CHANNELS[c][0]: hz for _, c, hz, _, _ in got}
+    ok = heard == want and len(got) == len(want) and kept == {k: [v] for k, v in want.items()} and r.core3b["lost"] == was["lost"]
+    print("CTCSS tones: %s; %d blocks lost: %s" % (", ".join("%s %.1f Hz (measured %.2f, %d Hz deviation, after %.1f s)" % (R.CHANNELS[c][0], hz, m, dev, b * 0.0256) for b, c, hz, m, dev in got),
+                                                 r.core3b["lost"] - was["lost"], "OK" if ok else "WRONG"))
+    busy = r.core3b["busy"] - was["busy"]
+    if busy:
+        print("Core 3 busy with it: %.1f%%, four channels open" % (busy * 1024 / (3 * 6.25e6)))
+    return ok
+
+
 def voice_like(x):
     """How much SSB audio is like the voice sent, 1 at best."""
     v = _mon["v"][5000:15000]
