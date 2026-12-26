@@ -183,7 +183,7 @@ No `login.json`: no password.
   strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
 - `GET /api/export?from=&to=&channel=&note=[&count=1]` - ZIP for evidence or reports
   (`tools/export.py`): report, WAV files, tables, SHA-256 sums. Not for guests
-- `GET /api/beacon` - GB3NGI every 2 minutes of the last 24 hours, newest first: heard, dB in 500 Hz, Hz off; `jt65`: its message, null: not decoded (not for guests)
+- `GET /api/beacon` - GB3NGI every 2 minutes of the last 24 hours, newest first: heard, dB in 500 Hz, Hz off; `jt65`: its message, null: not decoded; `meteors`: how many, null: not looked for (both not for guests)
 - `GET /api/meteors` - newest 200, `day`: how many in 24 hours, `minutes` of plain carrier in them, `hour`: meteors an hour, null under 60 minutes. Not for guests
 - `GET /api/pictures` - newest 100 SSTV pictures; `GET /api/picture?id=&n=` - one as PNG
 - `GET /api/iss` - ISS passes of 10 degrees or more in the next 24 hours; `sonate`: those of SONATE-2
@@ -662,7 +662,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [ ] Aircraft scatter compared with a known flight
 - [x] GB3NGI found in both cycles of a real recording, by the PC program, 2026-12-25: -10 dB
 - [x] The same live, through the board, 2026-12-25 07:40: -7 dB
-- [x] JT65B of GB3NGI decoded, 2026-12-26: 20 of 20 cycles recorded that day, by the PC program
+- [x] JT65B of GB3NGI decoded, 2026-12-26: 20 of 20 cycles recorded that day, by the PC program, and live at 15:08
 - [ ] A meteor ping of GB3NGI, live
 - [ ] A real SSTV picture, from 144.500 or a satellite
 - [ ] CW on 144.050 decoded off the air

@@ -673,7 +673,7 @@ function beacon(p) {
 function meteors(p) {
   $("meteors").hidden = !p.on; if (!p.on) return;
   $("meteorssum").textContent = fmt(p.day) + " in 24 hours" + (p.hour === null ? "" : ", " + fmt(p.hour, 1) + " an hour");
-  $("meteorsnote").textContent = "Meteors that reflected the beacon GB3NGI for a moment: a second carrier up to 80 Hz beside it, or the beacon itself much stronger, for less than 1.5 s. Bursts of noise and fading are left out. The beacon sent a plain carrier for " + fmt(p.minutes) + " minutes of the last 24 hours" + (p.hour === null ? ", too short to say how many come in an hour." : "; the number for an hour is worked out from that.");
+  $("meteorsnote").textContent = "Meteors that reflected the beacon GB3NGI for a moment: a second carrier up to 80 Hz beside it, or the beacon itself much stronger, for less than 1.5 s. Bursts of noise and fading are left out. They were looked for in " + fmt(p.minutes) + " minutes of plain carrier in the last 24 hours" + (p.hour === null ? ", too short to say how many come in an hour." : "; the number for an hour is worked out from that.");
   $("meteorsrows").innerHTML = p.entries.map(function (e) { return "<tr><td>" + esc(e.time) + '</td><td class="num">' + fmt(e.ms / 1000, 1) + ' s</td><td class="num">' + fmt(e.db) + ' dB</td><td class="num">' + (e.hz ? (e.hz > 0 ? "+" : "−") + fmt(Math.abs(e.hz)) + " Hz" : "the beacon itself") + "</td></tr>"; }).join("") || '<tr><td colspan="4"><small>None noted yet.</small></td></tr>';
 }
 function carriers(p) {

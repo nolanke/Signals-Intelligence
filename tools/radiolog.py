@@ -793,7 +793,7 @@ class Records:
                 for line in f:
                     try:
                         e = json.loads(line)
-                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum", "key", "jt65") else e[k] for k in self.KEYS})
+                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum", "key", "jt65", "meteors") else e[k] for k in self.KEYS})
                     except (ValueError, KeyError, TypeError):
                         pass
         except OSError:
@@ -1070,16 +1070,16 @@ class MeteorLog(Records):
     """Meteors that reflected GB3NGI, see meteor.py."""
     NAME, KEYS = "meteors.jsonl", ("time", "ms", "hz", "db")
 
-    def shown(self, cycles, now=None):
-        """cycles: how often the beacon was heard in the last 24 hours, 38 s of plain carrier each time. minutes: how long that is; hour: meteors an hour, None: too short to tell."""
+    def shown(self, beacons, now=None):
+        """beacons: BeaconLog.recent(). Counted are the cycles in which meteors were looked for, 38 s of plain carrier each time. minutes: how long that is; hour: meteors an hour, None: too short to tell."""
         cut = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime((now or time.time()) - 86400))
-        n, minutes = sum(e["time"] >= cut for e in self.newest(5000)), cycles * 38 / 60
+        n, minutes = sum(e["time"] >= cut for e in self.newest(5000)), sum(e["meteors"] is not None for e in beacons) * 38 / 60
         return {"entries": self.newest(200), "day": n, "minutes": round(minutes), "hour": round(n / minutes * 60, 1) if minutes >= 60 else None}
 
 
 class BeaconLog(Records):
     """GB3NGI, one entry every 2 minutes, heard or not. hz: how far off the dongle is, at least mostly."""
-    NAME, KEYS = "beacon.jsonl", ("time", "db", "hz", "heard", "jt65")
+    NAME, KEYS = "beacon.jsonl", ("time", "db", "hz", "heard", "jt65", "meteors")
     CYCLE = int(beacon.CYCLE * beacon.RATE)
 
     def __init__(self, folder=FOLDER):
@@ -1103,10 +1103,12 @@ class BeaconLog(Records):
         m = beacon.measure(x[:self.CYCLE], lambda: time.sleep(0.01))
         if m:
             at = cycle * beacon.CYCLE
-            self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)), "db": m[0], "hz": m[1], "heard": m[2], "jt65": jt65.decode(x, m[1] + beacon.TONE, beacon.RATE, lambda: time.sleep(0.01)) if m[2] else None}, at)
+            seen = meteor.pings(x[:self.CYCLE], m[1], lambda: time.sleep(0.01)) if m[2] else None
+            self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)), "db": m[0], "hz": m[1], "heard": m[2], "jt65": jt65.decode(x, m[1] + beacon.TONE, beacon.RATE, lambda: time.sleep(0.01)) if m[2] else None,
+                      "meteors": None if seen is None else len(seen)}, at)
             if m[2]:
                 self.aircraft.look(x[:self.CYCLE], m[1], at, lambda: time.sleep(0.01))
-                for e in meteor.pings(x[:self.CYCLE], m[1], lambda: time.sleep(0.01)):
+                for e in seen:
                     t = at + e.pop("at")
                     self.meteors.put(dict(e, time=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))), t)
 

@@ -1438,7 +1438,7 @@ def password():
     with open(os.path.join(d, "t5.wav"), "wb") as f:
         f.write(b"RIFF" + bytes(60))
     with open(os.path.join(d, "beacon.jsonl"), "w") as f:
-        f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "db": -5.0, "hz": -45.0, "heard": True, "jt65": {"text": "x"}}) + "\n")
+        f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "db": -5.0, "hz": -45.0, "heard": True, "jt65": {"text": "x"}, "meteors": 1}) + "\n")
     with open(os.path.join(d, "digital.jsonl"), "w") as f:
         for m in ("DMR", "DTMF 159"):
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "channel": "V17", "mhz": 145.2125, "mode": m}) + "\n")
@@ -1500,7 +1500,7 @@ def password():
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
         check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening", "aircraft")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"], ["entries"]])
         shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
-        check("JT65 not for guests", [["jt65" in e for e in json.loads(ask("/api/beacon", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [[True], [False]])
+        check("JT65 not for guests", [["jt65" in e or "meteors" in e for e in json.loads(ask("/api/beacon", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [[True], [False]])
         check("meteors not for guests", [json.loads(ask("/api/meteors", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
         check("carriers not for guests", [json.loads(ask("/api/carriers", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
         check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
@@ -1923,7 +1923,7 @@ def pings():
         log = R.MeteorLog(d)
         for i in range(30):
             log.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(1.8e9 - 3600 * i)), "ms": 200, "hz": 0, "db": 20}, 1.8e9)
-        s, few = log.shown(300, 1.8e9), log.shown(20, 1.8e9)
+        s, few = log.shown([{"meteors": 0}] * 300 + [{"meteors": None}] * 50, 1.8e9), log.shown([{"meteors": 1}] * 20, 1.8e9)
         if not 24 <= s["day"] <= 25 or s["minutes"] != 190 or abs(s["hour"] - s["day"] / 190 * 60) > 0.1 or few["hour"] is not None:
             bad.append("counts")
     print("Meteors that reflect GB3NGI: %s: %s" % (got, "WRONG: " + "; ".join(bad) if bad else "OK"))
