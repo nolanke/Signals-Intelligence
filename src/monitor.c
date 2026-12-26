@@ -5,6 +5,7 @@
 #pragma DATA_ALIGN(k_mon_tw, 8)
 #endif
 #include "monitor.h"
+#include "keyup.h"
 #include "rxlink.h"
 #include "share.h"
 #include "packet.h"             /* and aprs_atan2 */
@@ -58,6 +59,7 @@ void mon_init(void)
     g_mon_slip = 0;
     g_mon_late = 0;
     sb_clear();
+    ku_init();
     for (i = 0; i < MON_HOP; i++) { m_twin[i].r = m_twin[i].i = 0; m_image[i] = 0; }
     for (i = 0; i < MON_M; i++) {
         m_sum[i].p = m_sum[i].pp = 0;
@@ -91,6 +93,7 @@ int mon_channels(const int8_t *list, int n)
         m_hang[c] = 0;
     }
     m_lo = m_part = 0;
+    ku_init();
     g_mon_nch = n;
     return 1;
 }
@@ -274,7 +277,7 @@ static void centre(int16_t *RESTRICT x, int open)
 static void block(void)
 {
     static uint8_t sig[MON_CH];
-    int c, k, fresh = 0, pk = 0;
+    int c, k, was, fresh = 0, pk = 0;
     for (c = 0; c < g_mon_nch; c++) if (g_mon_level[c].mode == MON_BETWEEN) between(m_iq[c]);
     for (c = 0; c < g_mon_nch; c++) if (g_mon_level[c].bin == 0 && g_mon_level[c].mode == MON_FM) { centre(m_iq[c], m_hang[c] != 0); break; }
     for (c = 0; c < g_mon_nch; c++) block_level(m_iq[c], &g_mon_level[c]);
@@ -294,9 +297,11 @@ static void block(void)
             if (fresh >= CROWD) sig[c] = 0;
             else for (k = 0; k < MON_ATAPS - 2; k++) m_fm[m_row[c]][k] = 0;
         }
+        was = m_hang[c];
         if (sig[c]) m_hang[c] = g_mon_level[c].mode >= MON_PICTURE ? HOLD : HANG;
         g_mon_level[c].open = sig[c];
         if (m_hang[c]) { demod(c, sig[c]); m_hang[c]--; }
+        if (g_mon_level[c].mode == MON_FM) ku_block(m_row[c], c, m_iq[c], m_block, sig[c] && !was, !m_hang[c]);
     }
     mon_ssb(m_block);
     m_block++;

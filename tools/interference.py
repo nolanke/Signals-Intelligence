@@ -60,7 +60,7 @@ class Stations:
     """stations.db: every transmission heard directly, for KEEP_DAYS, and the stations they are put down to, for good. A station has a
     number, which gives its icon on the page, and the callsign only if the user said so: what is heard in the sound can be the other
     station's, or a recording that is played."""
-    KEEP_DAYS, KEYS = 90, ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum")
+    KEEP_DAYS, KEYS = 90, ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum", "key")
 
     def __init__(self, folder):
         self.lock, self.day, self.path, self.now = threading.RLock(), "", os.path.join(folder, "stations.db"), None
@@ -70,7 +70,8 @@ class Stations:
             CREATE TABLE IF NOT EXISTS transmissions (id INTEGER PRIMARY KEY, time TEXT NOT NULL, channel TEXT NOT NULL, station INTEGER, sure INTEGER NOT NULL,
                 marked INTEGER NOT NULL DEFAULT 0, alike TEXT, print TEXT NOT NULL, UNIQUE (time, channel));
             CREATE INDEX IF NOT EXISTS by_station ON transmissions (station, time);
-            CREATE TABLE IF NOT EXISTS calls (id INTEGER NOT NULL, call TEXT NOT NULL, PRIMARY KEY (id, call));""")
+            CREATE TABLE IF NOT EXISTS calls (id INTEGER NOT NULL, call TEXT NOT NULL, PRIMARY KEY (id, call));
+            CREATE TABLE IF NOT EXISTS starts (time TEXT NOT NULL, channel TEXT NOT NULL, iq BLOB NOT NULL, PRIMARY KEY (time, channel));""")
         self.empty = not self.rows("SELECT 1 FROM stations LIMIT 1")
         self.marks = self.marked()
 
@@ -128,6 +129,17 @@ class Stations:
                 db.execute("DELETE FROM transmissions WHERE time < ? AND NOT marked", (cut,))
                 db.execute("DELETE FROM calls WHERE id NOT IN (SELECT id FROM transmissions)")
         return n, sure
+
+    def keep(self, p, parts):
+        """The I and Q of its start as it came, in case a better comparison is found: of stations as long as the transmission, of repeaters for 10 days.
+        For each part 4 bytes, part, shift and 2 of the block, and 1280 bytes, see src/keyup.h."""
+        if not parts:
+            return
+        iq = b"".join(bytes((part, shift, block & 255, block >> 8 & 255)) + b for block, part, shift, b in sorted(parts))
+        with self.use() as db:
+            db.execute("INSERT OR IGNORE INTO starts VALUES (?, ?, ?)", (p["time"], p["channel"], iq))
+            cut = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400 * 10))
+            db.execute("DELETE FROM starts WHERE time < ? AND (time, channel) NOT IN (SELECT time, channel FROM transmissions)", (cut,))
 
     def mark(self, when, channel, on):
         """As interference, or not. Returns what is wrong, or None."""

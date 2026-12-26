@@ -2,6 +2,7 @@
 #include "netapp.h"
 #include "aprs.h"
 #include "ddc.h"
+#include "keyup.h"
 #include "monitor.h"
 #include "packet.h"
 #include "rxlink.h"
@@ -156,7 +157,7 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
         put32(out + 12, f->len); put32(out + 16, f->at);
         for (i = 0; i < f->len; i++) out[20 + i] = f->data[i];
         return 20 + f->len;
-    } else if (type >= 5 && type <= 18) {
+    } else if (type >= 5 && type <= 19) {
         if (a_mode != 2 || b != a_session) return 0;
         if (type == 5) {
             int8_t list[2 * MON_CH];
@@ -198,6 +199,14 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
                 put32(out + 8, 0); put32(out + 12, g_mon_late);
                 for (i = 0; i < 4; i++) put32(out + 16 + 4 * i, s[i]);
                 return 32;
+            }
+            if (type == 19) {
+                const ku_part_t *p = &g_ku_ring[a % KU_RING];
+                put32(out + 8, a); put32(out + 16, g_ku_count);
+                if (a >= g_ku_count || g_ku_count - a > KU_RING) return 20;
+                put32(out + 20, p->block); put32(out + 24, p->what);
+                for (i = 0; i < KU_BLK / 2; i++) put32(out + 28 + 4 * i, p->iq[i]);
+                return 28 + 2 * KU_BLK;
             }
             if (type == 9) {
                 const pk_frame_t *f = &g_pk_out[a % PK_OUT];

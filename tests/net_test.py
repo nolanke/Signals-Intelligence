@@ -2170,6 +2170,60 @@ def offset(link):
     return ok
 
 
+def keyups(link):
+    """The start of a transmission, from the block before the squelch opens: three transmitters whose amplitude rises, and whose frequency
+    settles, in a known way, at different places in a block. They must be found again in the log, and the frequency within 60 Hz."""
+    import tempfile, radiolog as R
+    # MHz, at (s), linear rise (ms), Hz off at first, ms to settle to 1/e of it
+    want = {"S20": (0.5, 1.0, 900, 4.0), "V17": (0.6085, 4.0, -700, 9.0), "RV62": (0.731, 8.0, 0, 1.0)}
+    mhz = {c[0]: c[1] for c in R.CHANNELS}
+    if "keyup" not in _mon:
+        made = []
+        for name, (at, rise, off, tau) in want.items():
+            x, ph = [], 0.0
+            for k in range(20000):
+                ms = (k / 12500 - at) * 1000
+                ph += 2 * math.pi * (off * math.exp(-max(0, ms) / tau)) / 12500
+                a = min(1, max(0, ms / rise))
+                x.append(complex(a * math.cos(ph), a * math.sin(ph)))
+            made.append((mhz[name], 14, x))
+        _mon["keyup"] = fm_channels(made, 1.6)
+    r, u, bad = R.Radio(link), _mon["keyup"], []
+    r.open()
+    with tempfile.TemporaryDirectory() as d:
+        lg = R.Log(d)
+        for i in range(0, len(u), R.CHUNK):
+            r.data(u[i:i + R.CHUNK])
+            if r.seq % 200 == 0:
+                r._drain(r.WINDOW)
+                for a in r.fetch_audio():
+                    lg.add(*a)
+                for v in r.keyups():
+                    lg.keyup(*v)
+        r._drain(0)
+        r.ask(3, 0, r.session)
+        for a in r.fetch_audio():
+            lg.add(*a)
+        for v in r.keyups():
+            lg.keyup(*v)
+        lg.finish()
+        got = {e["channel"]: e["key"] for e in lg.prints.newest(100) if e["key"]}
+        kept = {x["channel"]: len(x["iq"]) for x in lg.known.rows("SELECT * FROM starts")}
+    for name, (at, rise, off, tau) in want.items():
+        k = got.get(name)
+        if not k or kept.get(name) != 6 * 1284:
+            bad.append(name + " missing")
+            continue
+        # From 10 to 90% is 0.8 of the rise, longer by the filter of the channel and the smoothing.
+        if not 0.8 * rise - 0.3 < k["rise"] < 0.8 * rise + 0.6:
+            bad.append("%s rises in %s ms" % (name, k["rise"]))
+        worst = max(abs(f - off * math.exp(-(rise / 2 + (s - 15) * 0.4) / tau)) for s, f in enumerate(k["freq"]) if s >= 15 + 2)
+        if worst > 60 or max(k["level"][:3]) > -20 or min(k["level"][50:]) < -1:
+            bad.append("%s: %.0f Hz wrong, level %s" % (name, worst, k["level"]))
+    print("Starts of transmissions: %s: %s" % (", ".join("%s rises in %s ms" % (n, k["rise"]) for n, k in sorted(got.items())), "WRONG: " + ", ".join(bad) if bad else "OK"))
+    return not bad
+
+
 def matched():
     """Which transmissions are taken for the same transmitter as a marked interference, and for the same station. A bare carrier shows how it
     settles; under speech or music that cannot be seen (real ones, 2026-12-26: RV54 111.00 Hz four times, carrier within 11 Hz, starts all different)."""

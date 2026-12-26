@@ -624,7 +624,7 @@ def net_test():
             sys.exit("PC build failed")
     if run(host_cc() + ["-std=c89", "-Wall", "-Wextra", "-pedantic", "-Werror", "-O1", "-Isrc",
                         "tests/net_host.c", "src/net.c", "src/netapp.c", "src/ddc.c", "src/aprs.c",
-                        "src/monitor.c", "src/packet.c", "src/rxlink.c", "src/share.c",
+                        "src/monitor.c", "src/keyup.c", "src/packet.c", "src/rxlink.c", "src/share.c",
                         "src/cwrx.c", "src/cw.c", "src/tone.c", "src/digital.c", "src/calls.c", "src/mk144.c", "src/ssb.c", "src/qpsk.c", "src/wspr.c", "src/wsprx.c", "src/kernels.c"] + objs + ["-o", exe]):
         sys.exit("PC build failed")
     sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -658,6 +658,7 @@ def net_test():
         ok &= T.digital(h)
         ok &= T.calls(h)
         ok &= T.offset(h)
+        ok &= T.keyups(h)
         ok &= T.slow(h)
         if not lose:                                    # these answers are asked for until they come
             ok &= T.ft8(h)
@@ -674,7 +675,7 @@ def net_test():
 def net_dsp():
     check_tables()
     cl6x("net", ["src/net_main.c", "src/emac_c6472.c", "src/net.c", "src/netapp.c",
-                 "src/ddc.c", "src/aprs.c", "src/monitor.c", "src/packet.c", "src/rxlink.c", "src/share.c",
+                 "src/ddc.c", "src/aprs.c", "src/monitor.c", "src/keyup.c", "src/packet.c", "src/rxlink.c", "src/share.c",
                  "src/kernels.c"])
     cl6x("cwrx", ["src/cwrx_main.c", "src/cwrx.c", "src/cw.c", "src/tone.c", "src/digital.c", "src/calls.c", "src/mkrx.c", "src/mk144.c", "src/kernels.c", "src/share.c",
                   "third_party/ft8_lib/ft8/message.c", "third_party/ft8_lib/ft8/text.c"], "link/c6472_core3.cmd",
@@ -699,6 +700,7 @@ def net_board():
     ok &= T.digital(T.L.UdpLink())
     ok &= T.calls(T.L.UdpLink())
     ok &= T.offset(T.L.UdpLink())
+    ok &= T.keyups(T.L.UdpLink())
     ok &= T.slow(T.L.UdpLink())
     ok &= T.ft8(T.L.UdpLink())
     ok &= T.cw(T.L.UdpLink())

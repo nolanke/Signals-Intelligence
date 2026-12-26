@@ -98,3 +98,47 @@ def fingerprint(blocks, off):
     start = [v for p in pcm[:6] for v in p]
     quiet, bands = spectrum(body)
     return {"quiet": quiet, "spectrum": bands, "hz": round(mean * HZ - off), "rms": round(rms * HZ), "start": [round((sum(start[i:i + 64]) / 64 - mean) * HZ) for i in range(0, len(start) - 63, 64)]}
+
+
+KEY_RATE, KEY_STEP, KEY_FROM, KEY_TO = 25000, 10, -15, 75       # samples a second; samples in a step, 0.4 ms; steps kept around the moment of half amplitude
+
+
+def keyup(parts):
+    """How a transmitter comes on, from the I and Q around that moment (src/keyup.c), [(block, part, shift, bytes)]: rise, ms from 10 to 90% of the amplitude; snr, dB;
+    level, dB of its later level every 0.4 ms from 6 ms before half of the amplitude to 30 ms after; freq, Hz from its later frequency at the same times,
+    None while it is weaker than -12 dB. None if the start is not in it or it is too weak: under 12 dB over the noise."""
+    parts = sorted(parts)
+    if len(parts) < 4 or [p[1] for p in parts] != list(range(len(parts))) or parts[-1][0] - parts[0][0] != len(parts) - 1:
+        return None
+    z = []
+    for _, _, shift, b in parts:
+        v = [(x - 256 if x > 127 else x) << shift for x in b]
+        z += [complex(i, q) for i, q in zip(v[::2], v[1::2])]
+    p = [abs(v) ** 2 for v in z]
+    total = [0.0]
+    for v in p:
+        total.append(total[-1] + v)
+    mean = lambda a, b: (total[b] - total[a]) / (b - a)
+    later = sorted(mean(k, k + KEY_STEP) for k in range(1920, len(p) - KEY_STEP, KEY_STEP))
+    full, noise = later[len(later) // 2], min(mean(k, k + 100) for k in range(0, 541, 20))
+    if full < 16 * noise or not full:
+        return None
+    smooth = [mean(k - 4, k + 5) for k in range(4, len(p) - 4)]         # 0.36 ms; from sample 4
+    at = next((k for k in range(len(smooth) - 50) if smooth[k] > full / 4 and mean(k + 4, k + 54) > full / 4), None)
+    if at is None or at + 4 + KEY_FROM * KEY_STEP < 0 or at + 4 + KEY_TO * KEY_STEP + 6 > len(p):
+        return None
+    lo, hi = at, at
+    while lo > 0 and smooth[lo] > max(0.01 * full, 2 * noise):
+        lo -= 1
+    while hi < len(smooth) - 1 and smooth[hi] < 0.81 * full:
+        hi += 1
+    turn = [b * a.conjugate() for a, b in zip(z, z[1:])]
+    end = sum(turn[1920:], 0j)
+    level, freq = [], []
+    for s in range(KEY_FROM, KEY_TO):
+        k = at + 4 + s * KEY_STEP
+        v = max(mean(k - 5, k + 5) - noise, 1e-9)
+        level.append(max(-30, round(10 * math.log10(v / full), 1)))
+        t = sum(turn[k - 5:k + 5], 0j) * end.conjugate()
+        freq.append(round(cmath.phase(t) * KEY_RATE / 2 / math.pi) if v > full / 16 and v > 4 * noise and t else None)
+    return {"rise": round((hi - lo) / KEY_RATE * 1000, 2), "snr": round(10 * math.log10(full / noise)) if noise else 99, "level": level, "freq": freq}

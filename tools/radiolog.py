@@ -94,7 +94,7 @@ class Radio(L.Client):
         self.half, self.slip = [[], []], 0
         self.packet, self.got, self.core1 = None, 0, {}
         self.slow = []                                  # (block, samples) for beacon.py
-        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0, 17: 0, 18: 0}, None
+        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0, 17: 0, 18: 0, 19: 0}, None
         self.core2, self.core3, self.core4, self.core5, self.parts = {}, {}, {}, {}, {}
         self.core3b, self.core3c = {}, {}               # CTCSS and MSK144, on core 3 too
         self.core5b = {}                                # WSPR, on core 5 too
@@ -114,7 +114,7 @@ class Radio(L.Client):
             self.half_next = struct.unpack_from("<I", d, 8)[0]
         elif kind == 0x8E and len(d) >= 32:
             self.core4 = dict(zip(("late", "blocks", "lost", "busy", "tune"), struct.unpack_from("<5I", d, 12)))
-        elif kind in (0x8C, 0x8D, 0x8F, 0x90, 0x91, 0x92):
+        elif kind in (0x8C, 0x8D, 0x8F, 0x90, 0x91, 0x92, 0x93):
             self.rec = d[8:]
         return kind
 
@@ -133,6 +133,7 @@ class Radio(L.Client):
         self.tones(first=True)
         self.msk(first=True)
         self.wspr(first=True)
+        self.keyups(first=True)
         self.ssb()
         self.parts.clear()
 
@@ -276,6 +277,14 @@ class Radio(L.Client):
         for d in self._records(16, ("blocks", "lost", "busy", "messages"), self.core3b, 20, 8, first):
             block, ch, tone, chz, dev = struct.unpack_from("<5I", d)
             out.append((block, ch, tone, chz / 100.0, dev))
+        return out
+
+    def keyups(self, first=False):
+        """I and Q of the starts of transmissions on the FM channels, for calls.keyup(): (channel, block, part, shift, bytes)."""
+        out = []
+        for d in self._records(19, ("messages",), {}, 8 + 1280, 40, first):
+            block, what = struct.unpack_from("<2I", d)
+            out.append((what & 255, block, what >> 8 & 255, what >> 16, d[8:]))
         return out
 
     def fetch_audio(self):
@@ -775,7 +784,7 @@ class Records:
                 for line in f:
                     try:
                         e = json.loads(line)
-                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum") else e[k] for k in self.KEYS})
+                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum", "key") else e[k] for k in self.KEYS})
                     except (ValueError, KeyError, TypeError):
                         pass
         except OSError:
@@ -980,7 +989,7 @@ class DigitalLog(Records):
 
 class PrintLog(Records):
     """What sets one transmitter apart from others, see calls.fingerprint(): of every FM transmission of half a second or more."""
-    NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum")
+    NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum", "key")
 
 
 class BeaconLog(Records):
@@ -1148,6 +1157,12 @@ class Log:
         if v not in t.setdefault(kind, []):
             t[kind].append(v)
 
+    def keyup(self, c, block, *part):
+        """See Radio.keyups(); after the audio of the same time."""
+        t = self.open.get(c)
+        if t and c != SSB and t["next"] - len(t["blocks"]) - 1 <= block <= t["next"]:
+            t.setdefault("key", []).append((block,) + part)
+
     def close(self, c):
         t = self.open.pop(c)
         if sum(b[0] for b in t["blocks"]) >= 8:         # under 0.2 s: a click
@@ -1269,10 +1284,11 @@ class Log:
             seen = calls.fingerprint(t["blocks"], self.beacon.offset() + (CHANNELS[c][1] - CENTRE - BINS[c] * STEP) * 1e6)
         if seen:
             seen = dict({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"])), "channel": CHANNELS[c][0], "seconds": round(len(t["blocks"]) * BLOCK_S, 1),
-                                  "db": dbfs(t["power"]), "tone": t.get("measured")}, **seen)
+                                  "db": dbfs(t["power"]), "tone": t.get("measured"), "key": calls.keyup(t.get("key", ()))}, **seen)
             if interference.direct(CHANNELS[c][0]):
                 self.known.add(seen)
             self.prints.put(seen, t["start"])
+            self.known.keep(seen, t.get("key", ()))
         if c in PICTURES:
             found = self._pictures(t["blocks"])
             pcm, why = (uncut if found or like_sstv(t["blocks"]) else lambda b: clean(steady(b)))(t["blocks"])
@@ -1593,6 +1609,8 @@ class Monitor:
                         if clock.old is not None:       # else its time is not known well yet
                             self.log.beacon.add(n, x, clock.start())
                     r.slow.clear()
+                    for v in r.keyups():
+                        self.log.keyup(*v)
                     for v in r.tones():
                         self.log.tone(*v)
                     self.log.tick(int(r.status.next * 7 / 640) - 4)

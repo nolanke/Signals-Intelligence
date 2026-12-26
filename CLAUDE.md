@@ -88,6 +88,7 @@ compiler is missing, say so; do not report that build as passing.
   (3072-tap polyphase filter, 192-point FFT with C64x+ intrinsics), squelch, FM,
   12.5 kS/s audio. Runs on core 0. The intrinsics and the plain C must give the
   same audio hash on PC and board
+- `src/keyup.c` - how a transmitter comes on; core 0, called by `monitor.c`
 - `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/tone.c`, `src/digital.c`, `src/calls.c`, `src/mkrx.c`, `src/mk144.c`, `src/cwrx_main.c` - core 3;
   `src/ssb.c`, `src/ssb_main.c` - core 4; `src/qpsk.c`, `src/wspr.c`, `src/wsprx.c`, `src/qpsk_main.c` - core 5.
   `src/share.c` - records between cores; `src/rxlink.[ch]` - what passes between core 0
@@ -347,6 +348,10 @@ No `login.json`: no password.
   stations and their counts for good. One line for each station on the page, its transmissions on a click (`GET /api/transmissions?n=`). `POST /api/station` gives it a callsign or deletes it, as for texts. Callsigns
   in the transcripts are counted for each station (`heard()`), but only the user names a station: they can be the other station's, or in a recording that is played.
   "Not sure": only the carrier is alike; if it fits two stations it goes to none. Nothing of this for guests, and the database never into the repo.
+- Starts of transmissions, by the user's choice (2026-12-26): `src/keyup.c` on core 0 keeps I and Q, 8 bits with a shift for each block, of every FM channel from the block before its squelch
+  opened, 6 blocks, 154 ms: the carrier rises before the squelch opens. `calls.keyup()` makes of them the time from 10 to 90% of the amplitude, and level and frequency every 0.4 ms from 6 ms
+  before half of the amplitude to 30 ms after. In the fingerprint (`key`), and I and Q themselves in `stations.db`, table `starts` (as long as the transmission; of repeaters 10 days),
+  for a better comparison later. The channel is 12.5 kHz wide: nothing faster than 0.1 ms can be seen. Not used by `apart()` yet: limits only from live data.
 - Spectrum of the quietest pieces of a transmission (`calls.spectrum()`, 24 Hz and up in 33 bands), kept with each fingerprint since 2026-12-26 but not yet used: for a comparison by steady state, k-NN, as in the user's
   own paper of 2008 (cited there). It needs a bare carrier. First try it on transmissions known to be of one station, `quiet` (Hz of deviation) small. A match is no proof; never show it to guests.
   Nothing about a particular case of interference belongs into this file or a commit: the repository is public.
@@ -419,8 +424,8 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 
 | Core | Image | Job | Code | Tables | Data | Stack, heap | L2 free | Load, live | Load, board test |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 523 | 8 | 5.1 | 64% | 169 of 260 cycles per sample |
-| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 5.1 | 2.5% | 2.7% |
+| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 523, and 106 of shared RAM | 8 | 1.5 | 64% | 166 of 260 cycles per sample |
+| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 1.5 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
 | 3 | cwrx | CW, CTCSS, calls, digital voice and MSK144 | 51 + 19 | 4 | 426 | 16 | 46 | 13%, searching noise | CW 2.4%, CTCSS, calls and digital voice on four FM channels 6 to 7%, MSK144 8.1 to 9.2% |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
@@ -434,7 +439,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
 - A recorded channel costs 4 KB and almost no time. All 51 places (`MON_CH`: 43 channels, 7 decoders, 1 beacon) are taken; `MON_VOICE` of them have a row of FM history, 1.4 KB, and core 0 is nearly
   full. For more, raise it and lower `MON_RING` by 6 for each. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
-- RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 140 KB free (core 2 has the first half, core 5 the second). DDR2 is not used: slow without cache.
+- RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 34 KB free (core 2 has the first half, core 5 the next 272 KB, core 0 the last 112 KB, for `keyup.c`: `KU_ROWS` must be at least `MON_VOICE`). DDR2 is not used: slow without cache.
 - Core 4 is short of memory, not of time. Cores 2, 5 and 3 have the most room.
 - Compiler: cl6x 8.5.0, `-mv6400+ -O3`. Only `monitor.c` and `kernels.c` use intrinsics; the rest is plain C.
 
@@ -622,7 +627,8 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [ ] Digital voice of a real station
 - [x] DTMF, 1750 Hz and DCS on core 3 of the board, 2026-12-26: synthetic, same as the PC; 5.1% of core 3 with three channels, 6 to 7% with four
 - [ ] DTMF, 1750 Hz or DCS of a real station, live
-- [ ] Stations told apart by their fingerprints, and by the spectrum of a bare carrier
+- [x] Starts of transmissions on core 0 of the board, 2026-12-26: three synthetic ones, same as the PC
+- [ ] Stations told apart by their fingerprints, by their starts, and by the spectrum of a bare carrier
 - [ ] A station heard on the input of a repeater
 - [ ] An opening noticed live
 - [x] A CTCSS tone of a real station, live, 2026-12-26: RV52 67.0 Hz at 09:33, RV59 110.9 Hz at 09:58

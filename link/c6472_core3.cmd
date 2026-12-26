@@ -1,6 +1,6 @@
 /* Core 3's program: as c6472_rx.cmd, with a second row of blocks from core 0, for mkrx.c. In its own L2 (SPRS612G table 2-2). The first 4 KB are
    for the audio of tone.c on core 3, then come the blocks core 0 writes: see src/rxlink.h. SL2 is one RAM for all cores
-   (SPRS612G section 5.1, port 1); core 2 has the first half, core 5 the second. */
+   (SPRS612G section 5.1, port 1); core 2 has the first half, core 5 most of the second. */
 -stack 0x4000
 -heap  0x100
 MEMORY

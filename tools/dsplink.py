@@ -68,7 +68,7 @@ class Client:
                 self.seen += 1
                 if self.on_frame:
                     self.on_frame(d[20:20 + n], at)
-        elif kind not in (0x86, 0x87, 0x88, 0x89, 0x8B, 0x8C, 0x8D, 0x8F, 0x90, 0x91, 0x92) and len(d) >= 56:
+        elif kind not in (0x86, 0x87, 0x88, 0x89, 0x8B, 0x8C, 0x8D, 0x8F, 0x90, 0x91, 0x92, 0x93) and len(d) >= 56:
             st = Status(*struct.unpack_from("<12I", d, 8))
             if kind != 0x80 and st.session != self.session:
                 return None

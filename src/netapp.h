@@ -31,6 +31,7 @@
        15 QPSK   the same with 0x8F, qp_stat_t and qp_msg_t
        17 MSK    the same with 0x91, mk_stat_t and mk_msg_t
        18 WSPR   the same with 0x92, wp_stat_t and wp_msg_t
+       19 KEYUP  a = index  -> magic, 0x93, index, 0, parts so far; then, if there is such a part, ku_part_t (keyup.h)
        16 TONE   the same with 0x90, tn_stat_t and tn_msg_t
        14 SSB    a = 0  -> magic, 0x8E, 0, blocks core 4 made too late, sb_stat_t
                  without its sum. The audio comes with 6
