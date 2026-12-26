@@ -181,6 +181,11 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <div class="fold" id="aircraftbox" hidden><p class="note" style="margin:0 0 10px">Aircraft that reflect the beacon GB3NGI: a weak second carrier beside it, whose Doppler shift falls all the time. It is above the beacon before the aircraft crosses the line between the beacon and here, and below it afterwards. The beacon sends a plain carrier for 38 s of every 2 minutes, so some are missed. The time of the crossing is an estimate from the shift and its drift.</p>
     <div class="scroll tall"><table class="act osc wspr"><thead><tr><th>Time</th><th class="num">Doppler shift</th><th class="num">Drift</th><th class="num">Under the beacon</th><th>Crossed the path</th></tr></thead><tbody id="aircraftrows"></tbody></table></div></div>
   </section>
+  <section id="meteors" hidden>
+    <h2 class="grp"><button data-fold="meteors" aria-expanded="false" aria-controls="meteorsbox"><i></i>Meteor pings <span class="sum" id="meteorssum"></span></button></h2>
+    <div class="fold" id="meteorsbox" hidden><p class="note" id="meteorsnote" style="margin:0 0 10px"></p>
+    <div class="scroll tall"><table class="act osc wspr"><thead><tr><th>Time</th><th class="num">Length</th><th class="num">Strength</th><th class="num">Beside the beacon</th></tr></thead><tbody id="meteorsrows"></tbody></table></div></div>
+  </section>
   <section id="cw">
     <h2 class="grp"><button data-fold="cw" aria-expanded="false" aria-controls="cwbox"><i></i>CW on 144.050 MHz <span class="sum" id="cwsum"></span></button></h2>
     <div class="fold" id="cwbox" hidden><div class="scroll tall"><table class="act cw"><thead><tr><th>Time</th><th class="num">MHz</th><th class="num">Speed</th><th class="num">Strength</th>
@@ -665,6 +670,12 @@ function beacon(p) {
   var key = (n ? n.time : "") + Math.floor(now / 600000) + w;
   if ($("beacon").dataset.h !== key) { $("beacon").dataset.h = key; $("beacon").innerHTML = '<svg viewBox="0 0 ' + w + ' 170" role="img" aria-label="Strength of GB3NGI in the last 24 hours">' + out + '</svg>'; }
 }
+function meteors(p) {
+  $("meteors").hidden = !p.on; if (!p.on) return;
+  $("meteorssum").textContent = fmt(p.day) + " in 24 hours" + (p.hour === null ? "" : ", " + fmt(p.hour, 1) + " an hour");
+  $("meteorsnote").textContent = "Meteors that reflected the beacon GB3NGI for a moment: a second carrier up to 80 Hz beside it, or the beacon itself much stronger, for less than 1.5 s. Bursts of noise and fading are left out. The beacon sent a plain carrier for " + fmt(p.minutes) + " minutes of the last 24 hours" + (p.hour === null ? ", too short to say how many come in an hour." : "; the number for an hour is worked out from that.");
+  $("meteorsrows").innerHTML = p.entries.map(function (e) { return "<tr><td>" + esc(e.time) + '</td><td class="num">' + fmt(e.ms / 1000, 1) + ' s</td><td class="num">' + fmt(e.db) + ' dB</td><td class="num">' + (e.hz ? (e.hz > 0 ? "+" : "−") + fmt(Math.abs(e.hz)) + " Hz" : "the beacon itself") + "</td></tr>"; }).join("") || '<tr><td colspan="4"><small>None noted yet.</small></td></tr>';
+}
 function carriers(p) {
   $("carriers").hidden = !p.on; sum("carriers", p.entries);
   $("carriersrows").innerHTML = p.entries.map(function (e) { return "<tr><td>" + esc(e.time) + "</td><td><b>" + esc(e.channel) + '</b></td><td class="num">' + fmt(e.seconds, 1) + ' s</td><td class="num">' + fmt(e.db) + ' dB</td><td class="num">' + (e.hz > 0 ? "+" : e.hz < 0 ? "−" : "") + fmt(Math.abs(e.hz)) + " Hz</td><td>" +
@@ -754,7 +765,7 @@ function play(id, at) {
 function poll() {
   clearTimeout(timer);
   var t = turn;
-  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar"), get("/api/wspr"), get("/api/digital"), get("/api/opening"), get("/api/transmitters"), get("/api/aircraft"), get("/api/carriers")]).then(function (x) {
+  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar"), get("/api/wspr"), get("/api/digital"), get("/api/opening"), get("/api/transmitters"), get("/api/aircraft"), get("/api/carriers"), get("/api/meteors")]).then(function (x) {
     if (t !== turn) return;
     var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
     missed = 0;
@@ -774,7 +785,7 @@ function poll() {
     var data = x[2].data.map(function (d) { return {name: d[0], mhz: d[1], place: d[2], last: (lists[d[0]].entries[0] || {}).time, today: lists[d[0]].entries.filter(function (e) { return e.time.slice(0, 10) === today; }).length}; });
     data.forEach(function (d) { if (d.name === "ISS") d.note = nextPass(x[6]); });
     channels(r.channels, data);
-    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); planes(x[16]); carriers(x[17]); msk(x[10]); wspr(x[12]); digital(x[13]); opening(x[14]); oscar(x[11], r.edit); trans(x[15], r.edit);
+    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); planes(x[16]); carriers(x[17]); meteors(x[18]); msk(x[10]); wspr(x[12]); digital(x[13]); opening(x[14]); oscar(x[11], r.edit); trans(x[15], r.edit);
     $("title").textContent = "Recordings" + (want ? " on " + want : ""); $("all").hidden = !want;
     var m = x[1].mentions, ml = x[1].mail;
     $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);

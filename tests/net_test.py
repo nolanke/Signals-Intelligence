@@ -1501,6 +1501,7 @@ def password():
         check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening", "aircraft")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"], ["entries"]])
         shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
         check("JT65 not for guests", [["jt65" in e for e in json.loads(ask("/api/beacon", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [[True], [False]])
+        check("meteors not for guests", [json.loads(ask("/api/meteors", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
         check("carriers not for guests", [json.loads(ask("/api/carriers", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
         check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
         shown = [{k for e in json.loads(ask("/api/log", **k)[1])["entries"] for k in e} & {"ctcss", "dtmf", "dcs", "carrier"} for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
@@ -1887,6 +1888,45 @@ def jt65b():
     if not got[0] or got[0]["text"] != "TEST DE EI0T" or abs(got[0]["snr"] + 20) > 2 or abs(got[0]["dt"] - 0.3) > 0.1 or abs(got[0]["hz"] + 270.2) > 1 or got[1]:
         bad.append("in noise: %s" % got)
     print("JT65: %s: %s" % (got[0], "WRONG: " + "; ".join(bad) if bad else "OK"))
+    return not bad
+
+
+def pings():
+    """Meteors beside the beacon's carrier: one beside it and one on it are found; bursts of noise, slow fading, an aircraft and noise are not."""
+    import tempfile, beacon as B, meteor as M, radiolog as R
+    rnd, bad, n = random.Random(12), [], int(120 * B.RATE)
+    amp = lambda db: math.sqrt(9800 * 500 / B.RATE * 10 ** (db / 10.0))
+
+    def cycle(bursts=(), noise=(), fade=False, plane=False):
+        """bursts: (s, length in s, Hz from the beacon, dB)."""
+        x = []
+        for k in range(n):
+            t = k / B.RATE
+            on, a = 64 < t < 90 or 103 < t, amp(-5) * (0.35 + 0.65 * math.sin(2 * math.pi * t / 14) ** 2 if fade else 1)
+            v = a * cmath.exp(2j * math.pi * -45 * t) if on else 0
+            for at, long, hz, db in bursts:
+                if at <= t < at + 5 * long:
+                    v += amp(db) * math.exp(-(t - at) / long) * cmath.exp(2j * math.pi * (hz - 45) * t)
+            if plane and on:
+                v += amp(-14) * cmath.exp(2j * math.pi * (-15 * t - 0.15 * (t - 77) ** 2))
+            s = 230 if any(a <= t < b for a, b in noise) else 70
+            x.append(v + complex(rnd.gauss(0, s), rnd.gauss(0, s)))
+        return x
+    got = M.pings(cycle([(72.0, 0.2, 31, 4), (110.0, 0.25, 0, 14)]), -45.2)
+    if len(got) != 2 or abs(got[0]["at"] - 72.1) > 0.25 or abs(got[0]["hz"] - 31) > 7 or abs(got[1]["at"] - 110.1) > 0.25 or got[1]["hz"] or not all(150 < e["ms"] < 900 for e in got):
+        bad.append("meteors: %s" % got)
+    for what, kw in (("noise bursts", dict(noise=[(70, 70.5), (80, 80.3), (108, 108.7)])), ("fading", dict(fade=True)), ("aircraft", dict(plane=True)), ("nothing", {})):
+        none = M.pings(cycle(**kw), -45.2)
+        if none:
+            bad.append("%s: %s" % (what, none))
+    with tempfile.TemporaryDirectory() as d:
+        log = R.MeteorLog(d)
+        for i in range(30):
+            log.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(1.8e9 - 3600 * i)), "ms": 200, "hz": 0, "db": 20}, 1.8e9)
+        s, few = log.shown(300, 1.8e9), log.shown(20, 1.8e9)
+        if not 24 <= s["day"] <= 25 or s["minutes"] != 190 or abs(s["hour"] - s["day"] / 190 * 60) > 0.1 or few["hour"] is not None:
+            bad.append("counts")
+    print("Meteors that reflect GB3NGI: %s: %s" % (got, "WRONG: " + "; ".join(bad) if bad else "OK"))
     return not bad
 
 

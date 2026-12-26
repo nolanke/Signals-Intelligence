@@ -322,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"entries": log.cw.newest(200)})
         elif u.path == "/api/beacon":                       # GB3NGI, newest first, 24 hours
             self.send(200, {"entries": [{k: v for k, v in e.items() if not (self.public and k == "jt65")} for e in log.beacon.recent()], "offset": log.beacon.offset()})
+        elif u.path == "/api/meteors":                      # that reflected GB3NGI; not for guests
+            self.send(200, {"on": False, "entries": []} if self.public else dict(log.beacon.meteors.shown(sum(e["heard"] for e in log.beacon.recent())), on=True))
         elif u.path == "/api/carriers":                     # weak ones on the inputs of repeaters; not for guests
             self.send(200, {"on": not self.public, "entries": [] if self.public else log.weak.shown(log.known)})
         elif u.path == "/api/aircraft":                     # reflections of GB3NGI

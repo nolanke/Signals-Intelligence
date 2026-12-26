@@ -40,7 +40,7 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
   `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings and those without words, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
-  the beacon GB3NGI in noise, its JT65 message, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), when 2 m counts as open, DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, and
+  the beacon GB3NGI in noise, its JT65 message, meteors that reflect it, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), when 2 m counts as open, DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
 - `py -3.13 build.py sstv` - `build/sstv_rx.exe`, the picture decoder for this PC. Needs a C++ compiler (made from
   `CC`; Zig's works). Without it, or after `clean`, sound is recorded but no pictures; net-test builds it too
@@ -102,6 +102,7 @@ compiler is missing, say so; do not report that build as passing.
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
 - `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
 - `tools/jt65.py` - its JT65 message
+- `tools/meteor.py` - meteors that reflect it
 - `tools/weak.py` - weak carriers on the repeater inputs
 - `tools/aircraft.py` - aircraft that reflect GB3NGI
 - `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
@@ -183,6 +184,7 @@ No `login.json`: no password.
 - `GET /api/export?from=&to=&channel=&note=[&count=1]` - ZIP for evidence or reports
   (`tools/export.py`): report, WAV files, tables, SHA-256 sums. Not for guests
 - `GET /api/beacon` - GB3NGI every 2 minutes of the last 24 hours, newest first: heard, dB in 500 Hz, Hz off; `jt65`: its message, null: not decoded (not for guests)
+- `GET /api/meteors` - newest 200, `day`: how many in 24 hours, `minutes` of plain carrier in them, `hour`: meteors an hour, null under 60 minutes. Not for guests
 - `GET /api/pictures` - newest 100 SSTV pictures; `GET /api/picture?id=&n=` - one as PNG
 - `GET /api/iss` - ISS passes of 10 degrees or more in the next 24 hours; `sonate`: those of SONATE-2
 - `GET /api/audio?id=` - the WAV file, with byte ranges
@@ -317,6 +319,9 @@ No `login.json`: no password.
   times the noise in the 23 s part, 2.9 in the 14 s part: once in 50000 cycles of simulated noise; 2.0 and 2.35 where an aircraft seen in the last 4.5 minutes should be. Left out: rising lines,
   the same line on both sides (hum), lines that are there without the carrier (a whistle), and readings beside a stronger line. Seen that day at 13:55 and 14:07, 13 to 18 dB
   under the carrier, -0.15 to -0.35 Hz/s; not compared with real flights. `aircraft.jsonl`, 10 days, a line for each time seen, `n` the aircraft. Section "Aircraft scatter" (`GET /api/aircraft`); guests see it, by the user's choice.
+- Meteor pings, by the user's choice (2026-12-26): `tools/meteor.py`, on the PC, from the slice of GB3NGI, plain carrier only, 38 s of every 2 minutes. A second carrier 18 to 80 Hz beside it, 12 times
+  the noise in 0.24 s, or the beacon itself 6 times stronger than in the 1.5 s before and after; shorter than 1.5 s. Noise alone, simulated: about one in two weeks. Left out: moments when the whole slice is
+  1.5 times louder (bursts of 0.3 to 0.7 s, many an hour here), fading, aircraft. None in 18 cycles recorded that day. `meteors.jsonl`, 10 days. Only the beacon's path: not a count of all meteors.
 - WSPR, 144.4905 MHz (dial 144.489 USB), by the user's choice (2026-12-26): core 0 sends the step of the beacon GB3NGI, which has it too
   (3 kHz up), to core 5 as a second channel (`RX_WP`). `src/wspr.c`: the method, sync word and metric table of WSJT-X (`wsprd.c`, GPL v3), and a
   sequential decoder after Phil Karn, KA9Q, written anew. 375 S/s, 100 Hz each way, 114 s of each 2 minutes. `src/wsprx.c` passes blocks in and the 50 bits out;
@@ -658,6 +663,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [x] GB3NGI found in both cycles of a real recording, by the PC program, 2026-12-25: -10 dB
 - [x] The same live, through the board, 2026-12-25 07:40: -7 dB
 - [x] JT65B of GB3NGI decoded, 2026-12-26: 20 of 20 cycles recorded that day, by the PC program
+- [ ] A meteor ping of GB3NGI, live
 - [ ] A real SSTV picture, from 144.500 or a satellite
 - [ ] CW on 144.050 decoded off the air
 - [x] SSB tuning on core 4 of the board, 2026-12-24: synthetic voice at -1000, -370, 0, +640
