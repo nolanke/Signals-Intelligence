@@ -7,6 +7,7 @@
 #include "packet.h"
 #include "rxlink.h"
 #include "share.h"
+#include "weak.h"
 
 #define BLK  768                /* complex samples per receiver block */
 #define HIST (APRS_TAPS - 1)
@@ -157,7 +158,7 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
         put32(out + 12, f->len); put32(out + 16, f->at);
         for (i = 0; i < f->len; i++) out[20 + i] = f->data[i];
         return 20 + f->len;
-    } else if (type >= 5 && type <= 19) {
+    } else if (type >= 5 && type <= 20) {
         if (a_mode != 2 || b != a_session) return 0;
         if (type == 5) {
             int8_t list[2 * MON_CH];
@@ -207,6 +208,14 @@ uint32_t app_udp(const uint8_t *data, uint32_t len, uint8_t *out)
                 put32(out + 20, p->block); put32(out + 24, p->what);
                 for (i = 0; i < KU_BLK / 2; i++) put32(out + 28 + 4 * i, p->iq[i]);
                 return 28 + 2 * KU_BLK;
+            }
+            if (type == 20) {
+                const wk_spec_t *p = &g_wk_ring[a % WK_RING];
+                put32(out + 8, a); put32(out + 16, g_wk_count);
+                if (a >= g_wk_count || g_wk_count - a > WK_RING) return 20;
+                put32(out + 20, p->block); put32(out + 24, p->ch);
+                for (i = 0; i < WK_BINS / 4; i++) put32(out + 28 + 4 * i, p->lev[i]);
+                return 28 + WK_BINS;
             }
             if (type == 9) {
                 const pk_frame_t *f = &g_pk_out[a % PK_OUT];

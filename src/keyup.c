@@ -1,7 +1,7 @@
 /* See keyup.h. */
 #include "keyup.h"
 
-/* 110 KB in the shared RAM, for which core 0 has no room: link/c6472.cmd. Only core 0 uses it. */
+/* 96 KB in the shared RAM, for which core 0 has no room: link/c6472.cmd. Only core 0 uses it. */
 #ifdef _TMS320C6X
 #pragma DATA_SECTION(k_ring, ".shared")
 #pragma DATA_SECTION(k_old, ".shared")

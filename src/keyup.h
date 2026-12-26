@@ -8,7 +8,7 @@
 #define KU_BLK   640            /* complex samples in a block, MON_BLK: 25.6 ms */
 #define KU_ROWS  44             /* channels, MON_VOICE */
 #define KU_PARTS 6              /* blocks kept of each start, 0: the one before */
-#define KU_RING  40             /* parts kept for the PC to fetch */
+#define KU_RING  32             /* parts kept for the PC to fetch */
 
 typedef struct {
     uint32_t block;             /* as in mon_audio_t */

@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aircraft, aprsis, beacon, calls, dsplink as L, interference, mentions, oscarwatch, packetmap, sstv, wspr, wsprnet
+import aircraft, aprsis, beacon, calls, dsplink as L, interference, mentions, oscarwatch, packetmap, sstv, weak, wspr, wsprnet
 import pskreporter as P
 import training
 from isspass import place
@@ -21,7 +21,7 @@ CHUNK = 1344                                        # bytes: 672 samples, a mult
 FS, AUDIO, BLOCK_S = 12500, 320, 0.0256
 FOLDER = os.environ.get("RADIO_LOG") or os.path.join(
     os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "C6472-radio")
-USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN, MODE_BEACON, USB_UP, MODE_MSK = 1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10   # modes in src/monitor.h
+USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN, MODE_BEACON, USB_UP, MODE_MSK, INPUT = 1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11   # modes in src/monitor.h
 CHANNELS = [("SSB", 144.300, "SSB calling, upper sideband"), ("SSTV", 144.5, "SSTV pictures, calling frequency of IARU Region 1"),
             ("S-EMG", 144.525, "Local emergency simplex")]
 CHANNELS += [("S%d" % (8 + i), round(145.2 + i * 0.025, 3),
@@ -80,7 +80,7 @@ QPSK = ("PACKET", 144.95, "3600 bit/s packet (QPSK, IL2P), decoded on DSP core 5
 BEACON = ("GB3NGI", 144.482, "Beacon on Slieve Anorra, Co. Antrim, IO65VB: a measure of conditions")
 IDENT = 2                                           # index below: how the stations of QPSK identify, 1200 baud
 PACKETS = [APRS, ISS, ("PACKET", 144.95, "1200 baud identification")]                               # at most PK_CH in src/packet.h
-LIST = [(b, USB if i == SSB else BETWEEN if CHANNELS[i][0] == "SONATE" else PICTURE if i in PICTURES else FM) for i, b in enumerate(BINS)] + [(bin_of(c[1]), PACKET) for c in PACKETS] + [(bin_of(FT8[1]), MODE_FT8), (bin_of(CW[1]), MODE_CW), (bin_of(QPSK[1]), MODE_QPSK), (bin_of(144.3625), MODE_MSK),
+LIST = [(b, USB if i == SSB else BETWEEN if CHANNELS[i][0] == "SONATE" else PICTURE if i in PICTURES else INPUT if CHANNELS[i][0] in INPUTS else FM) for i, b in enumerate(BINS)] + [(bin_of(c[1]), PACKET) for c in PACKETS] + [(bin_of(FT8[1]), MODE_FT8), (bin_of(CW[1]), MODE_CW), (bin_of(QPSK[1]), MODE_QPSK), (bin_of(144.3625), MODE_MSK),
                                                                                                     (bin_of(BEACON[1]), MODE_BEACON)]
 
 
@@ -94,7 +94,7 @@ class Radio(L.Client):
         self.half, self.slip = [[], []], 0
         self.packet, self.got, self.core1 = None, 0, {}
         self.slow = []                                  # (block, samples) for beacon.py
-        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0, 17: 0, 18: 0, 19: 0}, None
+        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0, 17: 0, 18: 0, 19: 0, 20: 0}, None
         self.core2, self.core3, self.core4, self.core5, self.parts = {}, {}, {}, {}, {}
         self.core3b, self.core3c = {}, {}               # CTCSS and MSK144, on core 3 too
         self.core5b = {}                                # WSPR, on core 5 too
@@ -114,7 +114,7 @@ class Radio(L.Client):
             self.half_next = struct.unpack_from("<I", d, 8)[0]
         elif kind == 0x8E and len(d) >= 32:
             self.core4 = dict(zip(("late", "blocks", "lost", "busy", "tune"), struct.unpack_from("<5I", d, 12)))
-        elif kind in (0x8C, 0x8D, 0x8F, 0x90, 0x91, 0x92, 0x93):
+        elif kind in (0x8C, 0x8D, 0x8F, 0x90, 0x91, 0x92, 0x93, 0x94):
             self.rec = d[8:]
         return kind
 
@@ -134,6 +134,7 @@ class Radio(L.Client):
         self.msk(first=True)
         self.wspr(first=True)
         self.keyups(first=True)
+        self.spectra(first=True)
         self.ssb()
         self.parts.clear()
 
@@ -282,18 +283,26 @@ class Radio(L.Client):
     def keyups(self, first=False):
         """I and Q of the starts of transmissions on the FM channels, for calls.keyup(): (channel, block, part, shift, bytes)."""
         out = []
-        for d in self._records(19, ("messages",), {}, 8 + 1280, 40, first):
+        for d in self._records(19, ("messages",), {}, 8 + 1280, 32, first):
             block, what = struct.unpack_from("<2I", d)
             out.append((what & 255, block, what >> 8 & 255, what >> 16, d[8:]))
+        return out
+
+    def spectra(self, first=False):
+        """Spectra of the repeater inputs, for weak.py: (channel, block, 400 bytes)."""
+        out = []
+        for d in self._records(20, ("messages",), {}, 8 + weak.BINS, 8, first):
+            block, c = struct.unpack_from("<2I", d)
+            out.append((c, block, d[8:]))
         return out
 
     def fetch_audio(self):
         """New audio blocks in order: (channel, signal there or for USB see tuning(),
         block, power, samples). USB comes SSB_LATE blocks after the rest."""
         total = self.status.frames
-        if total - self.seen > 150:                     # of MON_RING in src/monitor.h
-            self.missed += total - 150 - self.seen
-            self.seen = total - 150
+        if total - self.seen > 140:                     # of MON_RING in src/monitor.h
+            self.missed += total - 140 - self.seen
+            self.seen = total - 140
         out = []
         while self.seen < total:
             want = range(self.seen, min(total, self.seen + 12))
@@ -992,6 +1001,42 @@ class PrintLog(Records):
     NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum", "key")
 
 
+class WeakLog(Records):
+    """Carriers on the inputs of the repeaters, most of them too weak for the squelch, see weak.py. output: the repeater came on; open: the squelch opened too."""
+    KEEP_DAYS, NAME, KEYS = 90, "carriers.jsonl", ("time", "channel", "seconds", "hz", "db", "output", "open")
+
+    def __init__(self, folder=FOLDER):
+        Records.__init__(self, folder)
+        self.rows, self.wait, self.last = {}, [], {}
+
+    def add(self, c, block, spec, power, offset, now):
+        """power: of all steps now; now: time at which this spectrum ended."""
+        name = CHANNELS[c][0]
+        e = self.rows.setdefault(c, weak.Weak(20 if BINS[c] == 0 else 0)).add(block, spec)
+        if e:
+            db = 10 * math.log10(e["power"] or 1e-20)
+            b, level = BINS[c], lambda k: dbfs(power[k % STEPS]) if len(power) == STEPS else -99.0
+            if max([level(b + d) for d in (-2, -1, 1, 2)] + ([level(-b)] if b else [])) > db + 25:      # it leaks from beside, or is the mirror image of another
+                return
+            t = now - (block - e["block"]) * BLOCK_S
+            self.wait.append((now, t, {"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)), "channel": name, "seconds": round(e["blocks"] * BLOCK_S, 1),
+                                       "hz": round(e["hz"] - offset - (CHANNELS[c][1] - CENTRE - b * STEP) * 1e6), "db": round(db, 1)}))
+
+    def shown(self, known, n=200):
+        """For the page, newest first. fits: numbers of the stations whose carrier is within interference.NEAR Hz; that alone says little."""
+        all = [(s["n"], s["hz"]) for s in known.shown() if s["n"] and s["hz"] is not None]
+        return [dict(e, fits=[k for d, k in sorted((abs(hz - e["hz"]), k) for k, hz in all) if d <= interference.NEAR][:3]) for e in self.newest(n)]
+
+    def tick(self, open, now):
+        """open: names of the channels with a signal now. What has ended is noted 3 s later, for the repeater can come on late."""
+        for name in open:
+            self.last[name] = now
+        for w in [w for w in self.wait if now - w[0] > 3]:
+            self.wait.remove(w)
+            e = w[2]
+            self.put(dict(e, output=self.last.get(e["channel"][:-3], 0) >= w[1] - 1, open=self.last.get(e["channel"], 0) >= w[1] - 1), now)
+
+
 class AircraftLog(Records):
     """Reflections of GB3NGI by aircraft, see aircraft.py. One line for each time one is seen; n: the number of the aircraft."""
     NAME, KEYS = "aircraft.jsonl", ("time", "n", "doppler", "drift", "db")
@@ -1134,6 +1179,7 @@ class Log:
             for p in [p for p in self.prints.newest(1000000)[::-1] if interference.direct(p["channel"])]:
                 self.known.add(p)
         self.openings = OpeningLog(folder)
+        self.weak = WeakLog(folder)
         self.open, self.counts, self.early = {}, collections.Counter(), collections.deque(maxlen=60)
         self.work = queue.Queue()
         threading.Thread(target=self._worker, daemon=True).start()
@@ -1648,6 +1694,10 @@ class Monitor:
                         self.log.keyup(*v)
                     for v in r.tones():
                         self.log.tone(*v)
+                    new, now = r.spectra(), time.time()
+                    for c, n, spec in new:
+                        self.log.weak.add(c, n, spec, self.log.activity.power, self.log.beacon.offset(), now)
+                    self.log.weak.tick([CHANNELS[c][0] for c in self.log.open], now)
                     self.log.tick(int(r.status.next * 7 / 640) - 4)
                 if r.seq % 800 == 0:
                     r.ask(7, 0, r.session)

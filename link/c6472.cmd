@@ -3,12 +3,13 @@
    Cores 2 to 5 write to the first 17.5 KB of core 0: see src/rxlink.h. */
 -stack 0x2000
 /* SL2 is one RAM for all cores (SPRS612G section 5.1, port 1): this is the end of it, behind core 5's part (c6472_core5.cmd),
-   and only core 0 uses it, for keyup.c. */
+   and SL2B what core 2 leaves of its half (c6472_rx.cmd). Only core 0 uses them, for keyup.c and weak.c. */
 /* The heap is for printf; build.py sets its size. */
 MEMORY
 {
     LL2: origin = 0x00804600, length = 0x00093A00
-    SL2: origin = 0x002A4000, length = 0x0001C000
+    SL2:  origin = 0x002A2800, length = 0x0001D800
+    SL2B: origin = 0x0025B000, length = 0x00005000
 }
 SECTIONS
 {
@@ -26,4 +27,5 @@ SECTIONS
     .sysmem > LL2
     .cio > LL2
     .shared > SL2, type = NOINIT
+    .shared2 > SL2B, type = NOINIT
 }

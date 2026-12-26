@@ -25,7 +25,7 @@ with its waveform. Decodes FT8 on 144.174, MSK144 meteor scatter on 144.360, WSP
 144.800 MHz and from the ISS on 145.825 MHz. SSTV pictures on 144.500 and from the ISS (145.800), SONATE-2 (145.880) and
 the Chinese Space Station (145.985) are saved as PNG files, once `py -3.13 build.py sstv` has built the decoder
 (MMSSTV's, needs a C++ compiler or Zig, see `CC`). Measures the beacon GB3NGI on 144.482 MHz every 2 minutes. Notes aircraft that reflect it, by their Doppler shift. Also lists every frequency from 143.8875 to 146.2125 MHz where a
-signal or carrier was heard, with a waterfall of the last 24 hours. "Export..." makes a ZIP
+signal or carrier was heard, weak carriers on repeater inputs, with a waterfall of the last 24 hours. "Export..." makes a ZIP
 of recordings, tables and a report, with check sums. For text of what was said, run
 `tools/setup_whisper.ps1` once; the audio never leaves this PC. Pass times of the ISS
 and SONATE-2 need your locator in `station.json` and their orbits downloaded from celestrak.org once

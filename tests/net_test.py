@@ -1498,6 +1498,7 @@ def password():
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
         check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening", "aircraft")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"], ["entries"]])
         shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
+        check("carriers not for guests", [json.loads(ask("/api/carriers", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
         check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
         shown = [{k for e in json.loads(ask("/api/log", **k)[1])["entries"] for k in e} & {"ctcss", "dtmf", "dcs", "carrier"} for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
         for e, k in ((True, dict(cookie=cookie)), (False, dict(port=out, cookie=guest))):       # the inputs of repeaters
@@ -2260,6 +2261,48 @@ def keyups(link):
         if worst > 60 or max(k["level"][:3]) > -20 or min(k["level"][50:]) < -1:
             bad.append("%s: %.0f Hz wrong, level %s" % (name, worst, k["level"]))
     print("Starts of transmissions: %s: %s" % (", ".join("%s rises in %s ms" % (n, k["rise"]) for n, k in sorted(got.items())), "WRONG: " + ", ".join(bad) if bad else "OK"))
+    return not bad
+
+
+def weak(link):
+    """Carriers on the inputs of repeaters, far too weak for the squelch: each is noted once, with its frequency, strength and length; not the
+    dongle's own offset on RV52-IN, nor one that was there from the start."""
+    import tempfile, radiolog as R
+    mhz = {c[0]: c[1] for c in R.CHANNELS}
+    cn = lambda db: math.sqrt(2 * (25 + 1 / 12) * 12500 / R.RATE * 10 ** (db / 10.0))      # amplitude for dB over the noise in 12.5 kHz
+    want = {"RV54-IN": (0.4, 1.9, 210, -14), "RV62-IN": (0.9, 1.7, -640, -10)}              # from, to (s), Hz, dB
+    if "weak" not in _mon:
+        made = [(mhz["RV60-IN"], cn(-8), None)]            # 100 kHz off the centre, 24 samples: fits the pieces below
+        for name, (a, b, hz, db) in want.items():
+            made.append((mhz[name] + hz * 1e-6, cn(db), [complex(a <= k / 12500 < b) for k in range(30000)]))
+        steady, rnd = fm_channels(made[:1], 0.6), random.Random(3)
+        calm = b"".join(steady[k:k + 1344] for k in (48 * rnd.randrange(0, 29000) for _ in range(int(8 * R.RATE) // 672)))
+        _mon["weak"] = calm + fm_channels(made, 2.4) + calm[:1344 * 18000]
+    r, u, bad = R.Radio(link), _mon["weak"], []
+    r.open()
+    with tempfile.TemporaryDirectory() as d:
+        log, missed, last = R.WeakLog(d), 0, {}
+        for i in range(0, len(u), R.CHUNK):
+            r.data(u[i:i + R.CHUNK])
+            if r.seq % 200 == 0:
+                r._drain(r.WINDOW)
+                r.fetch_audio()
+                for c, n, spec in r.spectra():
+                    missed += c in last and n - last[c] != 16
+                    last[c] = n
+                    log.add(c, n, spec, [], 0, 1.8e9 + n * R.BLOCK_S)
+                log.tick(["RV62"] if 9.6 < r.seq * 672 / R.RATE < 10.4 else [], 1.8e9 + r.seq * 672 / R.RATE)
+        got = log.list
+    if len(last) != 8 or missed:
+        bad.append("%d channels, %d spectra missed" % (len(last), missed))
+    for name, (a, b, hz, db) in want.items():
+        e = [e for e in got if e["channel"] == name]
+        full = db + 10 * math.log10(2 * (25 + 1 / 12) * 12500 / R.RATE / 127.5 ** 2)
+        if len(e) != 1 or abs(e[0]["hz"] - hz) > 4 or abs(e[0]["seconds"] - (b - a)) > 0.85 or abs(e[0]["db"] - full) > 2.5 or e[0]["output"] != (name == "RV62-IN") or e[0]["open"]:
+            bad.append("%s should be %.1f s, %d Hz, %.1f dB: %s" % (name, b - a, hz, full, e))
+    if len(got) != 2:
+        bad.append("%d in all: %s" % (len(got), got))
+    print("Weak carriers on repeater inputs: %s: %s" % (", ".join("%s %+d Hz, %.1f dB, %.1f s" % (e["channel"], e["hz"], e["db"], e["seconds"]) for e in got), "WRONG: " + "; ".join(bad) if bad else "OK"))
     return not bad
 
 

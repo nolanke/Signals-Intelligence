@@ -88,7 +88,7 @@ compiler is missing, say so; do not report that build as passing.
   (3072-tap polyphase filter, 192-point FFT with C64x+ intrinsics), squelch, FM,
   12.5 kS/s audio. Runs on core 0. The intrinsics and the plain C must give the
   same audio hash on PC and board
-- `src/keyup.c` - how a transmitter comes on; core 0, called by `monitor.c`
+- `src/keyup.c` - how a transmitter comes on; `src/weak.c` - narrow spectra of the repeater inputs; core 0, called by `monitor.c`
 - `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/tone.c`, `src/digital.c`, `src/calls.c`, `src/mkrx.c`, `src/mk144.c`, `src/cwrx_main.c` - core 3;
   `src/ssb.c`, `src/ssb_main.c` - core 4; `src/qpsk.c`, `src/wspr.c`, `src/wsprx.c`, `src/qpsk_main.c` - core 5.
   `src/share.c` - records between cores; `src/rxlink.[ch]` - what passes between core 0
@@ -101,6 +101,7 @@ compiler is missing, say so; do not report that build as passing.
 - `tools/oscarwatch.py` - reports satellites heard to OscarWatch
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
 - `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
+- `tools/weak.py` - weak carriers on the repeater inputs
 - `tools/aircraft.py` - aircraft that reflect GB3NGI
 - `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
 - `third_party/ft8_lib` - FT8 synchronisation, error correction and messages, MIT
@@ -344,7 +345,7 @@ No `login.json`: no password.
   putting them into groups; first see from live data what differs. The saved WAV files cannot be used, a high-pass took the carrier off. Through a repeater it is always the repeater.
 - Interference, by the user's choice (2026-12-26): recognise a transmitter that was marked before, by its fingerprint. The inputs of the repeaters in the
   south and of Three Rock, Kippure and Sliabh Bán are channels (`RV48-IN` to `RV62-IN`), for on an output it is always the repeater that is measured. 145.050 is the dongle's centre: `centre()` in `monitor.c` takes its
-  offset away, a slow mean. Section "Stations heard directly" (`GET /api/transmitters`, not for guests): the user marks one there (`POST /api/interference`, as for texts), in
+  offset away, a slow mean. Section "Stations heard directly on repeater inputs" (those heard only on simplex behind a button; `GET /api/transmitters`, not for guests): the user marks one there (`POST /api/interference`, as for texts), in
   the database until the mark is taken away; its recording then outlives the 10 days. `tools/interference.py` compares. A good match: carrier within 150 Hz and
   either the same way of settling, seen only on a bare carrier, or the same CTCSS tone equally far off its standard. "Same carrier only", within 60 Hz, says little: several of our repeaters
   are that close. Measured live, 2026-12-26: RV54 four times within 11 Hz, tone 111.00 to 111.01 (110.9), starts all different under speech; no good match among 123 pairs of different
@@ -358,6 +359,10 @@ No `login.json`: no password.
   opened, 6 blocks, 154 ms: the carrier rises before the squelch opens. `calls.keyup()` makes of them the time from 10 to 90% of the amplitude, and level and frequency every 0.4 ms from 6 ms
   before half of the amplitude to 30 ms after. In the fingerprint (`key`), and I and Q themselves in `stations.db`, table `starts` (as long as the transmission; of repeaters 10 days),
   for a better comparison later. The channel is 12.5 kHz wide: nothing faster than 0.1 ms can be seen. Not used by `apart()` yet: limits only from live data.
+- Weak carriers on the inputs of the repeaters, by the user's choice (2026-12-26): `src/weak.c` on core 0 filters each of the 8 (mode `MON_INPUT`) to 5 kS/s and adds up 8 half-overlapping FFTs of 512: a spectrum
+  of 9.8 Hz a step every 0.41 s, one byte a step. `tools/weak.py` decides: a line 3.7 times the noise in two spectra together, that is not usual there (mean of 2 to 3 minutes: the dongle's
+  own lines). Noise alone, simulated: about one a week. A pure carrier is found down to some -20 dB in 12.5 kHz, the squelch needs +8. Not taken: a line while a step beside or the mirror image is 25 dB stronger.
+  Only for bare carriers: speech spreads them. `carriers.jsonl`, 90 days; `output`: the repeater came on too. `GET /api/carriers`, not for guests.
 - Spectrum of the quietest pieces of a transmission (`calls.spectrum()`, 24 Hz and up in 33 bands), kept with each fingerprint since 2026-12-26 but not yet used: for a comparison by steady state, k-NN, as in the user's
   own paper of 2008 (cited there). It needs a bare carrier. First try it on transmissions known to be of one station, `quiet` (Hz of deviation) small. A match is no proof; never show it to guests.
   Nothing about a particular case of interference belongs into this file or a commit: the repository is public.
@@ -438,14 +443,14 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 | 5 | qpsk | 3600 baud packet and WSPR | 33 + 18 | 3 | 416, and 265 of shared RAM | 16 | 78 | 40%, searching noise | Packets 10.4% on clean signals, WSPR 4.6% with three stations |
 
 - Core 0 must keep up with every sample: 625 MHz / 2.4 MS/s = 260 cycles. The others work on blocks and may lag.
-- Largest buffers of core 0: audio ring 102 KB (`MON_RING` 160 blocks: 4.1 s with only SSB, which is always sent; less with each open channel), I/Q of the channels 95, FM history 51,
+- Largest buffers of core 0: audio ring 96 KB (`MON_RING` 150 blocks: 3.8 s with only SSB, which is always sent; less with each open channel), I/Q of the channels 95, FM history 51,
   Ethernet 98, `netapp.c` 54, `packet.c` 51 (used on core 1).
 - No `printf` in the net image: with its heap and buffers it took 34 KB. `run_net.js` reads `g_done` instead. The
   bench, APRS and CW programs still print; `build.py` gives them a heap of 8 KB.
 - `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
 - A recorded channel costs 4 KB and almost no time. All 51 places (`MON_CH`: 43 channels, 7 decoders, 1 beacon) are taken; `MON_VOICE` of them have a row of FM history, 1.4 KB, and core 0 is nearly
   full. For more, raise it and lower `MON_RING` by 6 for each. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
-- RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 34 KB free (core 2 has the first half, core 5 the next 272 KB, core 0 the last 112 KB, for `keyup.c`: `KU_ROWS` must be at least `MON_VOICE`). DDR2 is not used: slow without cache.
+- RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 34 KB free (core 2 has the first half, core 5 266 KB of the second, core 0 the last 118 KB and the 20 KB that core 2 leaves, for `keyup.c` and `weak.c`: `KU_ROWS` must be at least `MON_VOICE`). DDR2 is not used: slow without cache.
 - Core 4 is short of memory, not of time. Cores 2, 5 and 3 have the most room.
 - Compiler: cl6x 8.5.0, `-mv6400+ -O3`. Only `monitor.c` and `kernels.c` use intrinsics; the rest is plain C.
 
@@ -633,9 +638,11 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [ ] Digital voice of a real station
 - [x] DTMF, 1750 Hz and DCS on core 3 of the board, 2026-12-26: synthetic, same as the PC; 5.1% of core 3 with three channels, 6 to 7% with four
 - [ ] DTMF, 1750 Hz or DCS of a real station, live
+- [x] Weak carriers on repeater inputs, on core 0 of the board, 2026-12-26: two synthetic ones, same as the PC
+- [ ] A weak carrier on a repeater input, live
 - [x] Starts of transmissions on core 0 of the board, 2026-12-26: three synthetic ones, same as the PC
 - [ ] Stations told apart by their fingerprints, by their starts, and by the spectrum of a bare carrier
-- [ ] A station heard on the input of a repeater
+- [x] A station heard on the input of a repeater
 - [ ] An opening noticed live
 - [x] A CTCSS tone of a real station, live, 2026-12-26: RV52 67.0 Hz at 09:33, RV59 110.9 Hz at 09:58
 - [ ] A watch list email received

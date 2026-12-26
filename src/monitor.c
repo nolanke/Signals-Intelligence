@@ -6,6 +6,7 @@
 #endif
 #include "monitor.h"
 #include "keyup.h"
+#include "weak.h"
 #include "rxlink.h"
 #include "share.h"
 #include "packet.h"             /* and aprs_atan2 */
@@ -32,6 +33,7 @@ static int16_t m_iq[MON_CH][2 * MON_BLK];
 static int16_t m_fm[MON_VOICE][MON_ATAPS - 2 + MON_BLK];
 static uint8_t m_row[MON_CH];           /* whose row of m_fm; only some channels need one */
 static int m_hang[MON_CH];
+static uint8_t m_weak[MON_CH];          /* MON_INPUT: its place in weak.c + 1 */
 static int32_t m_dc[2];                 /* step 0: the dongle's own offset, times 256 */
 static int m_lo, m_part;         /* MON_BEACON: place in its oscillator, blocks of the 8 done */
 static int16_t m_two[2 * (MON_BTAPS - 1 + MON_BLK)];    /* MON_BETWEEN: half the sum of its two steps */
@@ -60,6 +62,7 @@ void mon_init(void)
     g_mon_late = 0;
     sb_clear();
     ku_init();
+    wk_init();
     for (i = 0; i < MON_HOP; i++) { m_twin[i].r = m_twin[i].i = 0; m_image[i] = 0; }
     for (i = 0; i < MON_M; i++) {
         m_sum[i].p = m_sum[i].pp = 0;
@@ -68,24 +71,26 @@ void mon_init(void)
     }
 }
 
-#define NEEDS_ROW(mode) ((mode) == MON_FM || (mode) == MON_PICTURE || (mode) == MON_BETWEEN || (mode) == MON_BEACON)
+#define NEEDS_ROW(mode) ((mode) == MON_FM || (mode) == MON_PICTURE || (mode) == MON_BETWEEN || (mode) == MON_BEACON || (mode) == MON_INPUT)
 int mon_channels(const int8_t *list, int n)
 {
-    int c, usb = 0, pk = 0, two = 0, slow = 0, rows = 0;
+    int c, usb = 0, pk = 0, two = 0, slow = 0, rows = 0, weak = 0;
     if (n < 1 || n > MON_CH) return 0;
     for (c = 0; c < n; c++) {
         if (list[2 * c] < -MON_M / 2 || list[2 * c] >= MON_M / 2) return 0;
-        if (list[2 * c + 1] < MON_FM || list[2 * c + 1] > MON_MSK) return 0;
+        if (list[2 * c + 1] < MON_FM || list[2 * c + 1] > MON_INPUT) return 0;
+        if (list[2 * c + 1] == MON_INPUT && ++weak > WK_CH) return 0;
         if (list[2 * c + 1] == MON_BEACON && slow++) return 0;
         if (list[2 * c + 1] == MON_BETWEEN && (two++ || list[2 * c] >= MON_M / 2 - 1)) return 0;
         if ((list[2 * c + 1] == MON_USB || list[2 * c + 1] == MON_USB_UP) && usb++) return 0;
         if (list[2 * c + 1] == MON_PACKET && ++pk > PK_CH) return 0;
         if (NEEDS_ROW(list[2 * c + 1]) && ++rows > MON_VOICE) return 0;
     }
-    for (c = rows = 0; c < n; c++) {
+    for (c = rows = weak = 0; c < n; c++) {
         m_row[c] = (uint8_t)(NEEDS_ROW(list[2 * c + 1]) ? rows++ : 0);
         g_mon_level[c].bin = list[2 * c];
-        g_mon_level[c].mode = list[2 * c + 1];
+        m_weak[c] = (uint8_t)(list[2 * c + 1] == MON_INPUT ? ++weak : 0);
+        g_mon_level[c].mode = (int8_t)(m_weak[c] ? MON_FM : list[2 * c + 1]);
         if (list[2 * c + 1] == MON_USB || list[2 * c + 1] == MON_USB_UP) rx_up(list[2 * c + 1] == MON_USB_UP);
         g_mon_level[c].power = 0;
         g_mon_level[c].ratio = 0;
@@ -94,6 +99,7 @@ int mon_channels(const int8_t *list, int n)
     }
     m_lo = m_part = 0;
     ku_init();
+    wk_init();
     g_mon_nch = n;
     return 1;
 }
@@ -302,6 +308,7 @@ static void block(void)
         g_mon_level[c].open = sig[c];
         if (m_hang[c]) { demod(c, sig[c]); m_hang[c]--; }
         if (g_mon_level[c].mode == MON_FM) ku_block(m_row[c], c, m_iq[c], m_block, sig[c] && !was, !m_hang[c]);
+        if (m_weak[c]) wk_block(m_weak[c] - 1, c, m_iq[c], m_block);
     }
     mon_ssb(m_block);
     m_block++;
