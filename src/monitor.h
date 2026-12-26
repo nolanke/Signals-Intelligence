@@ -8,11 +8,11 @@
 #include "kernels.h"
 #include "monitor_tables.h"
 #define MON_MAX   672           /* complex samples per call, at most */
-#define MON_CH    43            /* channels at most */
-#define MON_VOICE 36            /* of these with FM audio, or MON_BEACON */
+#define MON_CH    51            /* channels at most */
+#define MON_VOICE 44            /* of these with FM audio, or MON_BEACON */
 #define MON_BLK   640           /* channel samples per block: 25.6 ms */
 #define MON_AUDIO (MON_BLK / 2)
-#define MON_RING  208           /* audio blocks kept for the PC to fetch */
+#define MON_RING  160           /* audio blocks kept for the PC to fetch */
 
 typedef struct {
     uint32_t ch;                /* channel index + 256 if a signal was there (FM)

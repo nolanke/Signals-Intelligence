@@ -1438,6 +1438,8 @@ def password():
     with open(os.path.join(d, "digital.jsonl"), "w") as f:
         for m in ("DMR", "DTMF 159"):
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "channel": "V17", "mhz": 145.2125, "mode": m}) + "\n")
+    with open(os.path.join(d, "prints.jsonl"), "w") as f:
+        f.write(json.dumps(dict(time=time.strftime("%Y-%m-%d %H:%M:%S"), channel="V17", seconds=2.0, db=-30, hz=100, rms=300, start=[0] * 30, tone=None)) + "\n")
     with open(os.path.join(d, "login.json")) as f:
         check("hash only", "Test" not in f.read())
     # The page asks ten things at once: all must find room to wait, even while the server is
@@ -1500,6 +1502,9 @@ def password():
         check("satellite reports", [ask("/api/oscar", "POST", b, **k)[0] for b, k in (('{"id":"x","send":true}', dict(port=out, cookie=guest)), ('{"id":"x","send":true}', dict(cookie=cookie, via="100.64.0.9")),
                                     ('{"id":"x","send":true}', {}), ('{"id":"x","send":true}', dict(cookie=cookie)), ('{"id":"x","send":1}', dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
               and json.loads(ask("/api/oscar", port=out, cookie=guest)[1]) == {"on": False, "entries": []})
+        j = '{"time":"x","channel":"V17","marked":true}'
+        check("interference", [ask("/api/interference", "POST", b, **k)[0] for b, k in ((j, dict(port=out, cookie=guest)), (j, dict(cookie=cookie, via="100.64.0.9")), (j, {}), (j, dict(cookie=cookie)), ("{}", dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
+              and [len(json.loads(ask("/api/transmitters", **k)[1])["entries"]) for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [1, 0])
         check("guest at home", ask("/api/status", cookie=guest)[0] == 401 and ask("/login", "POST", "password=for+all+the+world")[0] == 403)
         until, sign = cookie[8:].split(".")
         for c in ("monitor=%d.%s" % (int(until) + 1, sign), "monitor=1." + sign, "monitor=" + until, "monitor=.", "monitor=x." + sign, cookie[:-1]):
@@ -2121,6 +2126,84 @@ def calls(link):
     print("Calls: %s; carriers %s Hz; %d blocks lost%s: %s" % (", ".join("%s %s" % (c, " and ".join(m)) for c, m in sorted(got.items())) or "none", ", ".join("%s %+.0f" % x for x in sorted(off.items())), lost,
                                                               "; core 3 busy %.1f%%, three channels open" % (busy * 1024 / (2.24 * 6.25e6)) if busy else "", "OK" if ok else "WRONG"))
     return ok
+
+
+def offset(link):
+    """Step 0, where the dongle has an offset of its own: that alone must not open the input of RV52, a signal must, and its carrier is
+    measured. So must the other inputs of repeaters."""
+    import tempfile, radiolog as R
+    tone = lambda hz, n: [hz / 2500.0 + 0.5 * math.sin(2 * math.pi * 1000 * k / 12500) for k in range(n)]
+    if "offset" not in _mon:
+        add = lambda u: bytes(min(255, b + 3 + (i & 1)) for i, b in enumerate(u))
+        _mon["offset"] = add(fm_channels([], 1.0) + fm_channels([(145.05, 9, tone(300, 12500)), (145.1, 9, tone(-200, 12500)), (145.15, 9, tone(0, 12500)), (145.0, 9, tone(100, 12500))], 1.0) + fm_channels([], 0.6))
+    r, u, open_ = R.Radio(link), _mon["offset"], []
+    r.open()
+    with tempfile.TemporaryDirectory() as d:
+        lg = R.Log(d)
+        for i in range(0, len(u), R.CHUNK):
+            r.data(u[i:i + R.CHUNK])
+            if r.seq % 200 == 0:
+                r._drain(r.WINDOW)
+                for a in r.fetch_audio():
+                    open_ += [(R.CHANNELS[a[0]][0], a[2])] * (a[0] != R.SSB and bool(a[1]))
+                    lg.add(*a)
+        lg.finish()
+        hz = {e["channel"]: e["hz"] for e in lg.prints.newest()}
+    first = min([b for _, b in open_] or [0]) * R.BLOCK_S
+    ok = {c for c, _ in open_} == {"RV48-IN", "RV52-IN", "RV56-IN", "RV60-IN"} and 0.9 < first < 1.1 and set(hz) == {c for c, _ in open_}
+    ok = ok and all(abs(hz[c] - w) < 25 for c, w in (("RV48-IN", 100), ("RV52-IN", 300), ("RV56-IN", -200), ("RV60-IN", 0)))
+    print("Inputs of repeaters beside the dongle's offset: %s, from %.2f s: %s" % (", ".join("%s %+d Hz" % x for x in sorted(hz.items())) or "none", first, "OK" if ok else "WRONG"))
+    return ok
+
+
+def matched():
+    """Which transmissions are taken for the same transmitter as a marked interference, and for the same station. A bare carrier shows how it
+    settles; under speech or music that cannot be seen (real ones, 2026-12-26: RV54 111.00 Hz four times, carrier within 11 Hz, starts all different)."""
+    import json, tempfile, radiolog as R
+    rnd, bad = random.Random(5), []
+    curve = lambda a, t, late=0: [round(a * math.exp(-max(0, k - late) / t) + rnd.gauss(0, 8)) for k in range(30)]
+    talk = lambda: [round(rnd.gauss(0, 200)) for _ in range(30)]
+    def p(when, channel, hz, start, tone=None):
+        return {"time": "2026-12-29 " + when, "channel": channel, "seconds": 8.0, "db": -40.0, "hz": hz, "rms": 500, "start": start, "tone": tone}
+    a, b = p("20:05:00", "RV54-IN", 420, curve(-600, 8), [88.65, 600]), p("20:06:00", "V17", -75, talk(), [77.0, 600])
+    list_ = [(a, None, 1, True), (b, None, 2, True),
+             (p("20:20:00", "RV52-IN", 455, curve(-600, 8, 3), [103.5, 610]), ["start"], 1, True),      # another repeater, another tone, squelch later
+             (p("20:21:00", "V17", 390, curve(-600, 8)), ["start"], 1, True), (p("21:40:00", "V17", 440, talk(), [88.66, 500]), ["tone"], 1, True),
+             (p("21:41:00", "S20", 440, talk()), [], 1, False), (p("21:42:00", "S20", 425, talk(), [88.5, 600]), None, 3, True),       # its tone is right
+             (p("21:43:00", "S20", 420, curve(500, 8)), None, 3, False), (p("21:44:00", "S20", -300, curve(-600, 8)), None, 4, True),
+             (p("21:45:00", "S20", -70, talk(), [77.0, 600]), None, 2, False),                          # 77.0 as it should be: many have that
+             (p("21:46:00", "S20", 430, talk()), [], None, False), (p("21:47:00", "RV54", 420, curve(-600, 8), [88.65, 600]), None, None, None)]
+    with tempfile.TemporaryDirectory() as d:
+        lg = R.Log(d)
+        for e, _, n, sure in list_:
+            if sure is not None:
+                e["station"] = lg.known.station(e)
+                if e["station"] != (n, sure):
+                    bad.append("station %s: %s" % (e["time"][11:], e["station"]))
+            lg.prints.put(e, time.time())
+        if any(e["like"] or e["marked"] for e in lg.transmitters()) or lg.mark("x", "V17", True) is None or lg.mark("2026-12-29 21:47:00", "RV54", True) is None:
+            bad.append("before")
+        if lg.mark(a["time"], a["channel"], True):
+            bad.append("mark")
+        lg = R.Log(d)                                       # it is in the files
+        got = {(e["time"], e["channel"]): e for e in lg.transmitters()}
+        for e, why, _, sure in list_:
+            if sure is not None and (got[e["time"], e["channel"]]["like"] or {}).get("why") != why:
+                bad.append("match " + e["time"][11:])
+        if ("2026-12-29 21:47:00", "RV54") in got or not got[a["time"], a["channel"]]["marked"] or len(lg.known.stations) != 4 or got[a["time"], a["channel"]]["station"] != [1, True]:
+            bad.append("list")
+        for x in ("a", "b"):                                # its recording outlives the others
+            open(os.path.join(d, x + ".wav"), "w").close()
+        lg.entries = [{"id": "a", "time": a["time"], "channel": a["channel"], "file": "a.wav"}, {"id": "b", "time": a["time"], "channel": "V17", "file": "b.wav"}]
+        with open(lg.path, "w") as f:
+            f.writelines(json.dumps(e) + "\n" for e in lg.entries)
+        if lg.remove(lambda e: True) != 1 or [e["id"] for e in lg.entries] != ["a"] or os.listdir(d).count("a.wav") != 1:
+            bad.append("kept")
+        lg.mark(a["time"], a["channel"], False)
+        if any(e["like"] or e["marked"] for e in lg.transmitters()) or R.Log(d).known.list:
+            bad.append("taken away")
+    print("Matching of marked interference: %s" % ("WRONG: " + ", ".join(bad) if bad else "OK"))
+    return not bad
 
 
 def voice_like(x):

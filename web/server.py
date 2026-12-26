@@ -326,6 +326,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"entries": log.qpsk.newest(200), "report": log.qpsk.reporter.state()})
         elif u.path == "/api/oscar":                        # reports to OscarWatch; not for guests
             self.send(200, {"on": False, "entries": []} if self.public else log.packets.oscar.state())
+        elif u.path == "/api/transmitters":                 # heard directly, with their fingerprints; not for guests
+            self.send(200, {"entries": [] if self.public else log.transmitters()})
         elif u.path == "/api/iss":                          # passes in the next 24 hours
             self.send(200, dict(iss.state(), sonate=sonate.state()))
         elif u.path == "/api/activity":                     # lowest frequency first
@@ -369,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.door.allowed(self.headers.get("Cookie")):
             return self.send(401, {"error": "log in first"})
         here = not self.public and self.peer() == "127.0.0.1"
-        if not (here or u.path in ("/api/text", "/api/oscar") and self.may_edit()):
+        if not (here or u.path in ("/api/text", "/api/oscar", "/api/interference") and self.may_edit()):
             return self.send(403, {"error": "Only the PC with the dongle can start or stop, and only the home network can correct."})
         origin = self.headers.get("Origin")
         if origin and origin not in (("http://%s:%d" % (HOST, PORT), "http://localhost:%d" % PORT) if here else ("http://" + (self.headers.get("Host") or ""),)):
@@ -404,6 +406,17 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, KeyError, TypeError):
                 return self.send(400, {"error": "bad request"})
             err = log.packets.oscar.decide(key, send)
+            return self.send(409, {"error": err}) if err else self.send(200, {"saved": True})
+        if u.path == "/api/interference":                   # {"time", "channel", "marked"}
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                d = json.loads(self.rfile.read(n)) if 0 < n <= 1000 else None
+                when, channel, on = d["time"], d["channel"], d["marked"]
+                if not isinstance(when, str) or not isinstance(channel, str) or not isinstance(on, bool):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.send(400, {"error": "bad request"})
+            err = log.mark(when, channel, on)
             return self.send(409, {"error": err}) if err else self.send(200, {"saved": True})
         if u.path == "/api/stop":
             with lock:

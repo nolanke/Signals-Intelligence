@@ -258,7 +258,7 @@ No `login.json`: no password.
 - Active frequencies: the DSP counts, for each step from 143.8875 to 146.2125 MHz, the
   blocks with a steady envelope (`band_block()`, message 8); the PC also counts a
   level 8 dB over the usual noise (`Activity`). Kept in `activity.json`, 10 days.
-  Step 0 (145.050, also the RV52 input) is the dongle's own DC and is left out.
+  Step 0 (145.050, also the RV52 input) has the dongle's own DC and is left out of this list.
 - APRS, 144.800 MHz: core 0 passes that step of the filter bank to core 1, which runs
   three 1200 baud receivers with different tone balance (`src/packet.c`). Tone window 13 samples, and a 5.5 kHz
   filter before the FM detector: with 10 samples and no filter, real packets 10 dB over the noise had wrong bits. Cores only
@@ -335,6 +335,15 @@ No `login.json`: no password.
 - Fingerprints: `calls.fingerprint()` on the PC keeps in `prints.jsonl`, 10 days, of each FM transmission of half a second or more: carrier off the channel (the dongle's
   error taken off), deviation, the frequency in the first 150 ms every 5 ms, and the CTCSS tone as measured. The user's wish (2026-12-26): tell stations apart. Not done:
   putting them into groups; first see from live data what differs. The saved WAV files cannot be used, a high-pass took the carrier off. Through a repeater it is always the repeater.
+- Interference, by the user's choice (2026-12-26): recognise a transmitter that was marked before, by its fingerprint. The inputs of the repeaters in the
+  south and of Three Rock, Kippure and Sliabh Bán are channels (`RV48-IN` to `RV62-IN`), for on an output it is always the repeater that is measured. 145.050 is the dongle's centre: `centre()` in `monitor.c` takes its
+  offset away, a slow mean. Section "Transmitters heard directly" (`GET /api/transmitters`, not for guests): the user marks one there (`POST /api/interference`, as for texts), in
+  `interference.json` until the mark is taken away; its recording then outlives the 10 days. `tools/interference.py` compares. A good match: carrier within 150 Hz and
+  either the same way of settling, seen only on a bare carrier, or the same CTCSS tone equally far off its standard. "Same carrier only", within 60 Hz, says little: several of our repeaters
+  are that close. Measured live, 2026-12-26: RV54 four times within 11 Hz, tone 111.00 to 111.01 (110.9), starts all different under speech; no good match among 123 pairs of different
+  repeaters. Another tone or none does not count, for each repeater wants its own. The fingerprint is
+  of any FM transmission, before the sound is judged. If two send at once it is of a mixture. Each transmitter gets a number (`stations.json`) and with it a picture on the page
+  (`icon()`), by the user's choice; faint with "?" if only the carrier fits. A match is no proof; never show it to guests.
 - CTCSS: `src/tone.c` on core 3 finds the low tone under the voice of the FM channels, by the user's choice (2026-12-26); core 0
   sends it the audio of every open one (`tn_send()`). 1250 S/s, the 50 standard tones every 0.5 s over the last 1.024 s; two looks in a
   row must agree, so 1.6 s are needed. At least 100 Hz of deviation, steady, and within 0.5% + 0.3 Hz: 150 Hz of
@@ -411,12 +420,12 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 | 5 | qpsk | 3600 baud packet and WSPR | 33 + 18 | 3 | 416, and 265 of shared RAM | 16 | 78 | 40%, searching noise | Packets 10.4% on clean signals, WSPR 4.6% with three stations |
 
 - Core 0 must keep up with every sample: 625 MHz / 2.4 MS/s = 260 cycles. The others work on blocks and may lag.
-- Largest buffers of core 0: audio ring 132 KB (`MON_RING` 208 blocks: 5.3 s with only SSB, which is always sent; less with each open channel), I/Q of the channels 95, FM history 51,
+- Largest buffers of core 0: audio ring 102 KB (`MON_RING` 160 blocks: 4.1 s with only SSB, which is always sent; less with each open channel), I/Q of the channels 95, FM history 51,
   Ethernet 98, `netapp.c` 54, `packet.c` 51 (used on core 1).
 - No `printf` in the net image: with its heap and buffers it took 34 KB. `run_net.js` reads `g_done` instead. The
   bench, APRS and CW programs still print; `build.py` gives them a heap of 8 KB.
 - `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
-- A recorded channel costs 4 KB and almost no time. All 43 places (`MON_CH`: 35 channels, 7 decoders, 1 beacon) are taken; `MON_VOICE` of them have a row of FM history, 1.4 KB, and core 0 is nearly
+- A recorded channel costs 4 KB and almost no time. All 51 places (`MON_CH`: 43 channels, 7 decoders, 1 beacon) are taken; `MON_VOICE` of them have a row of FM history, 1.4 KB, and core 0 is nearly
   full. For more, raise it and lower `MON_RING` by 6 for each. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
 - RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 140 KB free (core 2 has the first half, core 5 the second). DDR2 is not used: slow without cache.
 - Core 4 is short of memory, not of time. Cores 2, 5 and 3 have the most room.
@@ -607,6 +616,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [x] DTMF, 1750 Hz and DCS on core 3 of the board, 2026-12-26: synthetic, same as the PC; 5.1% of core 3 with three channels, 6 to 7% with four
 - [ ] DTMF, 1750 Hz or DCS of a real station, live
 - [ ] Stations told apart by their fingerprints
+- [ ] A station heard on the input of a repeater
 - [ ] An opening noticed live
 - [x] A CTCSS tone of a real station, live, 2026-12-26: RV52 67.0 Hz at 09:33, RV59 110.9 Hz at 09:58
 - [ ] A watch list email received

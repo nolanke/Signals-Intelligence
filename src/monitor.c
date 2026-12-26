@@ -31,6 +31,7 @@ static int16_t m_iq[MON_CH][2 * MON_BLK];
 static int16_t m_fm[MON_VOICE][MON_ATAPS - 2 + MON_BLK];
 static uint8_t m_row[MON_CH];           /* whose row of m_fm; only some channels need one */
 static int m_hang[MON_CH];
+static int32_t m_dc[2];                 /* step 0: the dongle's own offset, times 256 */
 static int m_lo, m_part;         /* MON_BEACON: place in its oscillator, blocks of the 8 done */
 static int16_t m_two[2 * (MON_BTAPS - 1 + MON_BLK)];    /* MON_BETWEEN: half the sum of its two steps */
 static int m_fill, m_odd;
@@ -50,6 +51,7 @@ void mon_init(void)
     int i;
     for (i = 0; i < HIST; i++) m_x[i] = 0;
     m_fill = m_odd = 0;
+    m_dc[0] = m_dc[1] = 0;
     m_block = g_mon_count = 0;
     g_mon_hash = 2166136261u;
     g_mon_nch = 0;
@@ -126,16 +128,17 @@ static int is_leak(int c)
     int b = g_mon_level[c].bin, d;
     uint32_t p;
     if (g_mon_level[c].mode == MON_BETWEEN && g_mon_band[at(b + 1)].power > g_mon_band[at(b)].power) b++;
-    p = g_mon_band[at(b)].power;
+    p = b ? g_mon_band[at(b)].power : g_mon_level[c].power;             /* without the offset, see centre() */
     if (b > -MON_HOP && b < MON_HOP && m_image[b < 0 ? -b : b]) {
         for (d = 0; d < g_mon_nch; d++) if (g_mon_level[d].bin == -b && g_mon_level[d].mode != MON_USB_UP) return 1;
     }
     for (d = -2; d <= 2; d++) {
         uint32_t q = g_mon_band[at(b + d)].power;
+        if (d == 0) continue;
         if (d == 2 || d == -2) q /= 1000u;
         if (q > p) return 1;
     }
-    return g_mon_band[at(-b)].power / 2u > p;
+    return b && g_mon_band[at(-b)].power / 2u > p;
 }
 
 /* The audio core 4 made of the upper sideband channel some blocks ago (ssb.c). Always
@@ -241,11 +244,39 @@ static void beacon(int c)
     }
 }
 
+/* Step 0 has the dongle's own offset in it, a steady carrier: take away its slow mean. A real
+   signal is some Hz off and has a mean near 0. While one is there the mean moves little. */
+static void centre(int16_t *RESTRICT x, int open)
+{
+    int32_t a = 0, b = 0, r, i;
+    int k;
+    if (m_dc[0] == 0 && m_dc[1] == 0) {                 /* the start */
+        for (k = 0; k < MON_BLK; k++) { a += x[2 * k]; b += x[2 * k + 1]; }
+        m_dc[0] = a / MON_BLK * 256;
+        m_dc[1] = b / MON_BLK * 256;
+        a = b = 0;
+    }
+    r = (m_dc[0] + 128) >> 8;
+    i = (m_dc[1] + 128) >> 8;
+    for (k = 0; k < MON_BLK; k++) {
+        int32_t u = x[2 * k], v = x[2 * k + 1];
+        a += u;
+        b += v;
+        u -= r;
+        v -= i;
+        x[2 * k] = (int16_t)(u > 32767 ? 32767 : u < -32768 ? -32768 : u);
+        x[2 * k + 1] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+    m_dc[0] += (a / MON_BLK * 256 - m_dc[0]) / (open ? 64 : 8);
+    m_dc[1] += (b / MON_BLK * 256 - m_dc[1]) / (open ? 64 : 8);
+}
+
 static void block(void)
 {
     static uint8_t sig[MON_CH];
     int c, k, fresh = 0, pk = 0;
     for (c = 0; c < g_mon_nch; c++) if (g_mon_level[c].mode == MON_BETWEEN) between(m_iq[c]);
+    for (c = 0; c < g_mon_nch; c++) if (g_mon_level[c].bin == 0 && g_mon_level[c].mode == MON_FM) { centre(m_iq[c], m_hang[c] != 0); break; }
     for (c = 0; c < g_mon_nch; c++) block_level(m_iq[c], &g_mon_level[c]);
     for (c = 0; c < g_mon_nch; c++) {
         sig[c] = (uint8_t)((g_mon_level[c].mode == MON_FM || g_mon_level[c].mode == MON_PICTURE || g_mon_level[c].mode == MON_BETWEEN) && g_mon_level[c].ratio < (m_hang[c] ? CLOSE_RATIO : OPEN_RATIO) && !is_leak(c));

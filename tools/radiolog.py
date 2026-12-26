@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aprsis, beacon, calls, dsplink as L, mentions, oscarwatch, packetmap, sstv, wspr, wsprnet
+import aprsis, beacon, calls, dsplink as L, interference, mentions, oscarwatch, packetmap, sstv, wspr, wsprnet
 import pskreporter as P
 import training
 from isspass import place
@@ -38,6 +38,11 @@ CHANNELS += [("RV48", 145.6, "EI2TRR Three Rock / EI2TGR Kiltimagh / GB3LY Limav
              ("RV62", 145.775, "EI2SBR Sliabh Bán, Shannon Basin Radio Club, linked to EI2TKR / GB3WT Omagh"),
              ("ISS-V", 145.8, "Voice and pictures (SSTV) from the International Space Station"),
              ("SONATE", 145.88, "Pictures (SSTV) from the satellite SONATE-2, Würzburg"), ("CSS", 145.985, "Voice and pictures (SSTV) from the Chinese Space Station")]
+# Repeater inputs, by the user's choice (2026-12-26): who is heard here is the station itself, see interference.py. First the south.
+CHANNELS += [("RV52-IN", 145.05, "Input of EI2DBR Devil's Bit"), ("RV54-IN", 145.075, "Input of EI2HHR Helvick Head / EI2CCR Clermont Cairn"),
+             ("RV56-IN", 145.1, "Input of EI2MLR Co. Kilkenny / EI2TKR Truskmore"), ("RV58-IN", 145.125, "Input of EI2REG Ardagh / GB3NI Belfast"),
+             ("RV60-IN", 145.15, "Input of EI2MGR Mullaghanish / EI2JPG Barnesmore Gap"), ("RV48-IN", 145.0, "Input of EI2TRR Three Rock / EI2TGR Kiltimagh / GB3LY Limavady"),
+             ("RV61-IN", 145.1625, "Input of EI2KPR Kippure"), ("RV62-IN", 145.175, "Input of EI2SBR Sliabh Bán / GB3WT Omagh")]
 SSB = 0                                             # index of the one USB channel
 NET = ("NET", 144.33, "South Dublin Radio Club net, nightly 20:00 to 21:00, upper sideband")       # in place of 144.300 then: core 4 can tune one
 NET_HOURS = "19:55", "21:10"                        # local time
@@ -276,9 +281,9 @@ class Radio(L.Client):
         """New audio blocks in order: (channel, signal there or for USB see tuning(),
         block, power, samples). USB comes SSB_LATE blocks after the rest."""
         total = self.status.frames
-        if total - self.seen > 198:                     # of MON_RING in src/monitor.h
-            self.missed += total - 198 - self.seen
-            self.seen = total - 198
+        if total - self.seen > 150:                     # of MON_RING in src/monitor.h
+            self.missed += total - 150 - self.seen
+            self.seen = total - 150
         out = []
         while self.seen < total:
             want = range(self.seen, min(total, self.seen + 12))
@@ -755,7 +760,7 @@ class Records:
                 for line in f:
                     try:
                         e = json.loads(line)
-                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e[k] for k in self.KEYS})
+                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k == "station" else e[k] for k in self.KEYS})
                     except (ValueError, KeyError, TypeError):
                         pass
         except OSError:
@@ -960,7 +965,7 @@ class DigitalLog(Records):
 
 class PrintLog(Records):
     """What sets one transmitter apart from others, see calls.fingerprint(): of every FM transmission of half a second or more."""
-    NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone")
+    NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "station")
 
 
 class BeaconLog(Records):
@@ -1069,7 +1074,7 @@ class Log:
         self.qpsk = QpskLog(folder)
         self.beacon = BeaconLog(folder)
         self.digital = DigitalLog(folder)
-        self.prints = PrintLog(folder)
+        self.prints, self.known = PrintLog(folder), interference.Known(folder)
         self.openings = OpeningLog(folder)
         self.open, self.counts = {}, collections.Counter()
         self.work = queue.Queue()
@@ -1135,6 +1140,21 @@ class Log:
         for c in [c for c, t in self.open.items() if t["next"] < block - (self.GAP if c in PICTURES else 0) and c != SSB]:       # its gate closes that one
             self.close(c)
 
+    def transmitters(self):
+        """For the page: who was heard directly, and what looks like a marked interference."""
+        with self.lock:
+            entries = self.entries[::-1]
+        return self.known.shown(self.prints.newest(1000000), entries)
+
+    def mark(self, when, channel, on):
+        """Marks a transmission as interference, or not. Returns what is wrong, or None."""
+        e = next((p for p in self.prints.newest(1000000) + self.known.list if (p["time"], p["channel"]) == (when, channel)), None)
+        if not e:
+            return "This transmission is no longer known."
+        if on and not interference.direct(channel):
+            return "Through a repeater only the repeater itself can be recognised."
+        self.known.mark(e, on)
+
     def finish(self):
         for c in list(self.open):
             self.close(c)
@@ -1148,7 +1168,8 @@ class Log:
     def remove(self, which):
         """Delete the recordings for which which(entry) is true, and their lines in log.jsonl.
         Only files named in the log are touched. Returns how many went."""
-        root, gone, keep = os.path.realpath(self.folder), set(), []
+        root, gone, keep, wish = os.path.realpath(self.folder), set(), [], which
+        which = lambda e: wish(e) and not self.known.has(e)     # marked as interference: stays
         with self.lock:
             if not any(which(e) for e in self.entries):
                 return 0
@@ -1238,8 +1259,11 @@ class Log:
         if c != SSB and c not in PICTURES:              # those move by Doppler
             seen = calls.fingerprint(t["blocks"], self.beacon.offset() + (CHANNELS[c][1] - CENTRE - BINS[c] * STEP) * 1e6)
         if seen:
-            self.prints.put(dict({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"])), "channel": CHANNELS[c][0], "seconds": round(len(t["blocks"]) * BLOCK_S, 1),
-                                  "db": dbfs(t["power"]), "tone": t.get("measured")}, **seen), t["start"])
+            seen = dict({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"])), "channel": CHANNELS[c][0], "seconds": round(len(t["blocks"]) * BLOCK_S, 1),
+                                  "db": dbfs(t["power"]), "tone": t.get("measured")}, **seen)
+            if interference.direct(CHANNELS[c][0]):
+                seen["station"] = self.known.station(seen)      # (number, sure)
+            self.prints.put(seen, t["start"])
         if c in PICTURES:
             found = self._pictures(t["blocks"])
             pcm, why = (uncut if found or like_sstv(t["blocks"]) else lambda b: clean(steady(b)))(t["blocks"])
