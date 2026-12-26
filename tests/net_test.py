@@ -775,6 +775,71 @@ def exported():
     return ok
 
 
+def aprs_is():
+    """What goes to APRS-IS, against a server of our own on this PC. Nothing is sent to the real one."""
+    import aprsis as A, radiolog as R, json, re, socket, tempfile, threading
+
+    def frame(names, info, used=(), tail=b"\x03\xf0"):
+        b = b""
+        for i, c in enumerate(names):                       # to, from, via ...
+            call, _, ssid = c.partition("-")
+            b += bytes(ord(x) << 1 for x in call.ljust(6)) + bytes([0x60 | int(ssid or 0) << 1 | (0x80 if i in used else 0) | (i == len(names) - 1)])
+        return b + tail + info
+    me = "EI0TST-10"
+    mice = b"`w5Il\x1c\x1f>/\x7f\xe9 "                     # Mic-E has bytes that are not text; all must stay
+    good = [(frame(["APRS", "EI0AA-9"], b"!5300.00N/00700.00W-"), b"EI0AA-9>APRS,qAO,EI0TST-10:!5300.00N/00700.00W-"),
+            (frame(["CQ", "DL0AA", "DP0SNX", "WIDE2-1"], b"=x\r\n", {2}), b"DL0AA>CQ,DP0SNX*,WIDE2-1,qAO,EI0TST-10:=x"),
+            (frame(["S32U6T", "EI0BB", "EI0DG-1", "WIDE1", "WIDE2-1"], mice, {2, 3}), b"EI0BB>S32U6T,EI0DG-1,WIDE1*,WIDE2-1,qAO,EI0TST-10:" + mice)]
+    bad = [frame(["APRS", "EI0AA", v], b"!x") for v in ("TCPIP", "TCPXX", "NOGATE", "RFONLY")] + [
+        frame(["APRS", "EI0AA"], b"?APRS?"), frame(["APRS", "EI0AA"], b"}EI0BB>APRS,TCPIP,EI0AA*:!x"), frame(["APRS", "EI0AA"], b""),
+        frame(["APRS", "EI0TST-3"], b"!x"), frame(["APRS", "EI0AA"], b"x", tail=b"\x03\xcf"), frame(["APRS", "EI0AA"], b"x" * 500), b"", b"\x03\xf0" * 9]
+    ok = [A.line(f, me) for f, _ in good] == [w for _, w in good] and not any(A.line(f, me) for f in bad)
+    ok &= A.place(53.50833, -7.25) == "5330.50NR00715.00W&" and A.place(-0.99999, 170.5) == "0100.00SR17030.00E&"
+    with tempfile.TemporaryDirectory() as d, socket.create_server(("127.0.0.1", 0)) as srv:
+        srv.settimeout(20)
+        ok &= A.station(d) is None and not R.Packets(d).gate.add(good[0][0], time.time())       # no station.json: off
+        with open(os.path.join(d, "station.json"), "w") as f:
+            json.dump({"aprsis": {"callsign": me, "passcode": 12345, "lat": 53.50833, "lon": -7.25}}, f)
+        g, got = A.Gate(A.station(d), srv.getsockname()), []
+
+        def serve():
+            c, _ = srv.accept()
+            with c, c.makefile("rb") as r:
+                c.sendall(b"# test 1.0\r\n")
+                got.append(r.readline())
+                time.sleep(0.5)
+                c.sendall(b"# logresp EI0TST-10 verified, ser")   # in two parts, as TCP may
+                time.sleep(0.2)
+                c.sendall(b"ver T2TEST\r\n")
+                got.extend(r.readline() for _ in range(3))
+        t = threading.Thread(target=serve, daemon=True)
+        g.add(good[0][0], time.time() - 100)                # too old: not sent
+        for f in bad[:3] + [good[1][0], good[2][0]]:
+            g.add(f, time.time())
+        t.start()
+        t.join(20)
+        ok &= got == [b"user EI0TST-10 pass 12345 vers C6472-2m-monitor 1.0\r\n", b"EI0TST-10>APZ472,TCPIP*:!5330.50NR00715.00W&2 m receive-only gateway\r\n",
+                      good[1][1] + b"\r\n", good[2][1] + b"\r\n"]
+        time.sleep(0.1)
+        ok &= g.sent == 2 and "12345" not in json.dumps(g.state())
+        # A wrong passcode: said on the page, and no packet leaves.
+        g, got = A.Gate(A.station(d), srv.getsockname()), []
+        c, _ = srv.accept()
+        g.add(good[0][0], time.time())
+        with c:
+            c.settimeout(5)
+            c.sendall(b"# logresp EI0TST-10 unverified, server T2TEST\r\n")
+            while True:
+                b = c.recv(1000)
+                if not b:
+                    break
+                got.append(b)
+        time.sleep(0.2)
+        ok &= b"".join(got).count(b"\n") == 1 and "passcode" in g.state()["error"] and not g.on
+    print("Packets for APRS-IS, and what must not go there: %s" % ("OK" if ok else "WRONG"))
+    return ok
+
+
 def furthest():
     """The most distant FT8 station: km by another formula, from corners worked out by hand."""
     import threading, pskreporter as P, radiolog as R

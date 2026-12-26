@@ -35,7 +35,7 @@ your watch list (`watch.json`, see `tools/mentions.py`) are
 marked, and emailed with the recording as MP3 once `py -3.13 tools/mentions.py --setup` has your Gmail app
 password. To report the FT8
 stations heard to pskreporter.info, see `tools/pskreporter.py`; to report the packets of
-144.950 to the OARC packet map, see `tools/packetmap.py`. Needs an RTL-SDR
+144.950 to the OARC packet map, see `tools/packetmap.py`; to pass the APRS packets heard on to APRS-IS and aprs.fi, see `tools/aprsis.py`. Needs an RTL-SDR
 dongle, this PC's clock right within a second (for FT8), the board's lower Ethernet port and, to load the DSP, the USB cable.
 Recordings go to %LOCALAPPDATA%\C6472-radio and are deleted after 10 days
 (`KEEP_DAYS` in `tools/radiolog.py`). Copy any you want to keep somewhere else.

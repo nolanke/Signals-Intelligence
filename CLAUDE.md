@@ -94,6 +94,7 @@ compiler is missing, say so; do not report that build as passing.
   and these four, at fixed addresses (`link/c6472.cmd`, `link/c6472_rx.cmd`)
 - `tests/il2p_model.py` - IL2P written from its specification, not from `qpsk.c`; gives the
   specification's three examples exactly
+- `tools/aprsis.py` - passes APRS packets heard on to APRS-IS (aprs.fi)
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
 - `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
 - `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
@@ -292,6 +293,11 @@ No `login.json`: no password.
   Without a right CRC a packet counts only if nothing had to be repaired, and is not reported. `qpsk.jsonl`, 10 days. A receiver
   that has it without a right CRC waits 2 blocks for the others, else a good copy is lost. The stations also
   identify in 1200 baud AFSK: core 1 decodes that as a third channel. These are in the same list, not reported to the map.
+- APRS-IS: `tools/aprsis.py` passes the packets of 144.800 and 145.825 on to euro.aprs2.net, and so to
+  aprs.fi, by the user's choice (2026-12-26). On only with `"aprsis"` (callsign, passcode, lat, lon) in `station.json`;
+  never put these in the repository. Receive only (`qAO`); not passed on: TCPIP, TCPXX, NOGATE, RFONLY, queries, third-party
+  packets, 144.950. A packet older than 30 s is dropped, not sent late. An own mark every 30 minutes.
+  Replayed or injected packets must never get there: tests use a server of their own.
 - Packet map: `tools/packetmap.py` sends each of these packets to the OARC network map
   (node-api.packet.oarc.uk), by the user's choice (2026-12-25). On only with `"packetmap": true` in
   `station.json`. It sends the callsign, stations, kind, numbers and lengths; never the text or the locator.
@@ -534,6 +540,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - [x] Page reached from the home network and, by its public address, over the internet
   route from this PC, 2026-12-24
 - [x] Page opened from an external location, 2026-12-24, says the user
+- [x] APRS-IS takes the login and a packet heard live, 2026-12-26 01:16: EI2LLP
+- [ ] A packet passed on by us seen on aprs.fi
 - [ ] A watch list email received
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
   through the whole chain

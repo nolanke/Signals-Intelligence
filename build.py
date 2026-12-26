@@ -641,7 +641,7 @@ def net_test():
     ok &= T.iss_passes()
     ok &= T.irts()
     ok &= T.password()
-    ok &= T.psk() and T.packet_map() and T.furthest() and T.waterfall() and T.exported()
+    ok &= T.psk() and T.packet_map() and T.aprs_is() and T.furthest() and T.waterfall() and T.exported()
     for lose in (0, 50):
         print("--- %s" % ("losing 1 packet in %d at random" % lose if lose else "no packet loss"))
         h = T.HostLink(exe, lose)

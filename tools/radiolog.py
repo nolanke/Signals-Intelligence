@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import beacon, dsplink as L, mentions, packetmap, sstv
+import aprsis, beacon, dsplink as L, mentions, packetmap, sstv
 import pskreporter as P
 import training
 from isspass import place
@@ -748,8 +748,13 @@ class Packets(Records):
     """APRS packets heard."""
     NAME, KEYS = "packets.jsonl", ("time", "mhz", "from", "path", "info")
 
+    def __init__(self, folder=FOLDER):
+        Records.__init__(self, folder)
+        self.gate = aprsis.Gate(aprsis.station(folder))
+
     def add(self, frame, ch=0, now=None):
         now = now or time.time()
+        self.gate.add(frame, now)
         head, _, info = L.text(frame).partition(":")
         src, _, path = head.partition(">")
         self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "mhz": PACKETS[ch][1], "from": src, "path": path, "info": info}, now)
