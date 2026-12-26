@@ -30,12 +30,13 @@ int main(void)
     ft_init();
     cr_init();
     tn_init();
+    mk_init();
     sb_init();
     qp_init();
     app_init();
     while (fread(&n, 4, 1, stdin) == 1 && n <= sizeof rx && fread(rx, 1, n, stdin) == n) {
         n = net_input(&k_net, rx, n, tx);
-        while (pk_poll() || ft_poll() || cr_poll() || tn_poll() || sb_poll() || qp_poll()) { }
+        while (pk_poll() || ft_poll() || cr_poll() || tn_poll() || mk_poll() || sb_poll() || qp_poll()) { }
         fwrite(&n, 4, 1, stdout);
         fwrite(tx, 1, n, stdout);
         fflush(stdout);

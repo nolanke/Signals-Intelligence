@@ -8,7 +8,8 @@
 #include "kernels.h"
 #include "monitor_tables.h"
 #define MON_MAX   672           /* complex samples per call, at most */
-#define MON_CH    42            /* channels at most */
+#define MON_CH    43            /* channels at most */
+#define MON_VOICE 36            /* of these with FM audio, or MON_BEACON */
 #define MON_BLK   640           /* channel samples per block: 25.6 ms */
 #define MON_AUDIO (MON_BLK / 2)
 #define MON_RING  208           /* audio blocks kept for the PC to fetch */
@@ -40,12 +41,12 @@ extern uint32_t g_mon_slip;
 extern mon_band_t g_mon_band[MON_M];                /* index: step, + 192 if negative */
 
 void mon_init(void);
-enum { MON_FM = 0, MON_USB = 1, MON_PACKET = 2, MON_FT8 = 3, MON_CW = 4, MON_QPSK = 5, MON_PICTURE = 6, MON_BETWEEN = 7, MON_BEACON = 8, MON_USB_UP = 9 };
+enum { MON_FM = 0, MON_USB = 1, MON_PACKET = 2, MON_FT8 = 3, MON_CW = 4, MON_QPSK = 5, MON_PICTURE = 6, MON_BETWEEN = 7, MON_BEACON = 8, MON_USB_UP = 9, MON_MSK = 10 };
 /* list: n pairs of channel number (-96..95, steps of 12.5 kHz from the centre)
    and mode. MON_USB at most once: it has no squelch, all its audio is sent,
    6.2 s late, by way of core 4, which tunes it.
    MON_USB_UP: the same, but of a channel 5 kHz above the step. One of the two at most.
-   MON_PACKET, MON_FT8, MON_CW, MON_QPSK: go to another core, see packet.h and rxlink.h; no audio.
+   MON_PACKET, MON_FT8, MON_CW, MON_QPSK, MON_MSK: go to another core, see packet.h and rxlink.h; no audio.
    MON_PICTURE: FM whose squelch, once open, stays open until 30 s without a signal, as a
    fade must not cut a picture.
    MON_BETWEEN, at most once: the same for a satellite between this step and the next one up,

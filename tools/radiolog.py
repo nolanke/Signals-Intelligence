@@ -21,7 +21,7 @@ CHUNK = 1344                                        # bytes: 672 samples, a mult
 FS, AUDIO, BLOCK_S = 12500, 320, 0.0256
 FOLDER = os.environ.get("RADIO_LOG") or os.path.join(
     os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "C6472-radio")
-USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN, MODE_BEACON, USB_UP = 1, 0, 2, 3, 4, 5, 6, 7, 8, 9   # modes in src/monitor.h
+USB, FM, PACKET, MODE_FT8, MODE_CW, MODE_QPSK, PICTURE, BETWEEN, MODE_BEACON, USB_UP, MODE_MSK = 1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10   # modes in src/monitor.h
 CHANNELS = [("SSB", 144.300, "SSB calling, upper sideband"), ("SSTV", 144.5, "SSTV pictures, calling frequency of IARU Region 1"),
             ("S-EMG", 144.525, "Local emergency simplex")]
 CHANNELS += [("S%d" % (8 + i), round(145.2 + i * 0.025, 3),
@@ -65,13 +65,14 @@ BINS = [bin_of(c[1]) for c in CHANNELS]
 APRS = ("APRS", 144.8, "1200 baud packet, decoded on DSP core 1")
 FT8 = ("FT8", 144.174, "FT8, decoded on DSP core 2")
 CW = ("CW", 144.05, "CW calling, Morse decoded on DSP core 3")
+MSK = ("MSK144", 144.36, "MSK144 by meteor scatter, decoded on DSP core 3")
 FT_RATE, FT_SLOT = 25000, 375000                    # samples per second and per 15 s, as in src/rxlink.h
 ISS = ("ISS", 145.825, "APRS from the International Space Station and SONATE-2 during passes, with Doppler")
 QPSK = ("PACKET", 144.95, "3600 bit/s packet (QPSK, IL2P), decoded on DSP core 5")
 BEACON = ("GB3NGI", 144.482, "Beacon on Slieve Anorra, Co. Antrim, IO65VB: a measure of conditions")
 IDENT = 2                                           # index below: how the stations of QPSK identify, 1200 baud
 PACKETS = [APRS, ISS, ("PACKET", 144.95, "1200 baud identification")]                               # at most PK_CH in src/packet.h
-LIST = [(b, USB if i == SSB else BETWEEN if CHANNELS[i][0] == "SONATE" else PICTURE if i in PICTURES else FM) for i, b in enumerate(BINS)] + [(bin_of(c[1]), PACKET) for c in PACKETS] + [(bin_of(FT8[1]), MODE_FT8), (bin_of(CW[1]), MODE_CW), (bin_of(QPSK[1]), MODE_QPSK),
+LIST = [(b, USB if i == SSB else BETWEEN if CHANNELS[i][0] == "SONATE" else PICTURE if i in PICTURES else FM) for i, b in enumerate(BINS)] + [(bin_of(c[1]), PACKET) for c in PACKETS] + [(bin_of(FT8[1]), MODE_FT8), (bin_of(CW[1]), MODE_CW), (bin_of(QPSK[1]), MODE_QPSK), (bin_of(144.3625), MODE_MSK),
                                                                                                     (bin_of(BEACON[1]), MODE_BEACON)]
 
 
@@ -85,9 +86,9 @@ class Radio(L.Client):
         self.half, self.slip = [[], []], 0
         self.packet, self.got, self.core1 = None, 0, {}
         self.slow = []                                  # (block, samples) for beacon.py
-        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0}, None
+        self.rec, self.rec_got, self.half_next = None, {12: 0, 13: 0, 15: 0, 16: 0, 17: 0}, None
         self.core2, self.core3, self.core4, self.core5, self.parts = {}, {}, {}, {}, {}
-        self.core3b = {}                                # CTCSS, on core 3 too
+        self.core3b, self.core3c = {}, {}               # CTCSS and MSK144, on core 3 too
 
     def _take(self, d):
         kind = L.Client._take(self, d)
@@ -104,7 +105,7 @@ class Radio(L.Client):
             self.half_next = struct.unpack_from("<I", d, 8)[0]
         elif kind == 0x8E and len(d) >= 32:
             self.core4 = dict(zip(("late", "blocks", "lost", "busy", "tune"), struct.unpack_from("<5I", d, 12)))
-        elif kind in (0x8C, 0x8D, 0x8F, 0x90):
+        elif kind in (0x8C, 0x8D, 0x8F, 0x90, 0x91):
             self.rec = d[8:]
         return kind
 
@@ -121,6 +122,7 @@ class Radio(L.Client):
         self.cw(first=True)
         self.qpsk(first=True)
         self.tones(first=True)
+        self.msk(first=True)
         self.ssb()
         self.parts.clear()
 
@@ -199,14 +201,29 @@ class Radio(L.Client):
         for d in self._records(12, ("blocks", "lost", "busy", "messages", "slots", "work", "late", "other"),
                                self.core2, 60, 32, first):
             block, dt, hz8, snr, kinds, starts = struct.unpack_from("<IiIiII", d)
-            text = d[24:].split(b"\0")[0].decode("ascii", "replace")
-            at = [(starts >> 8 * k) & 255 for k in range(3)] + [255]
-            field = [((kinds >> 8 * k) & 255, text[at[k]:at[k + 1] if at[k + 1] < 255 else None].strip())
-                     for k in range(3) if at[k] < 255]  # (kind, text), kinds as ftx_field_t in ft8_lib
-            out.append({"block": block, "dt": dt / 1000.0, "hz": round(hz8 / 8.0), "snr": snr, "text": text,
-                        "from": field[1][1] if len(field) > 1 and field[1][0] == 4 else "",
-                        "to": field[0][1] if len(field) > 1 else "",
-                        "grid": next((t for k, t in field if k == 5 and t[-4:] != "RR73"), "")})
+            text, field = self._fields(d[24:], kinds, starts)
+            out.append(dict(field, block=block, dt=dt / 1000.0, hz=round(hz8 / 8.0), snr=snr, text=text))
+        return out
+
+    @staticmethod
+    def _fields(b, kinds, starts):
+        """(text, its stations and locator) of a message of ft8_lib."""
+        text = b.split(b"\0")[0].decode("ascii", "replace")
+        at = [(starts >> 8 * k) & 255 for k in range(3)] + [255]
+        field = [((kinds >> 8 * k) & 255, text[at[k]:at[k + 1] if at[k + 1] < 255 else None].strip())
+                 for k in range(3) if at[k] < 255]  # (kind, text), kinds as ftx_field_t in ft8_lib
+        return text, {
+                    "from": field[1][1] if len(field) > 1 and field[1][0] == 4 else "",
+                    "to": field[0][1] if len(field) > 1 else "",
+                    "grid": next((t for k, t in field if k == 5 and t[-4:] != "RR73"), "")}
+
+    def msk(self, first=False):
+        """New MSK144 messages from core 3 as dicts, as ft8()."""
+        out = []
+        for d in self._records(17, ("blocks", "lost", "busy", "messages"), self.core3c, 60, 3, first):
+            block, hz, snr, how, kinds, starts = struct.unpack_from("<IiiIII", d)
+            text, field = self._fields(d[24:], kinds, starts)
+            out.append(dict(field, block=block, hz=hz, snr=snr, text=text, fixed=how & 255, sync=how >> 8 & 255, frames=how >> 16))
         return out
 
     def cw(self, first=False):
@@ -823,6 +840,20 @@ class Ft8Log(Records):
         return best
 
 
+class MskLog(Ft8Log):
+    """MSK144 messages heard. hz: from 144.3615 MHz, the middle of the signal."""
+    NAME, KEYS = "msk144.jsonl", ("time", "from", "to", "grid", "snr", "hz", "text", "frames")
+
+    def __init__(self, folder, reporter):
+        Records.__init__(self, folder)
+        self.reporter = reporter                        # FT8's: one packet in 5 minutes is all it may send
+
+    def add(self, m, start):
+        at = start + m["block"] * BLOCK_S
+        self.put(dict({k: m[k] for k in self.KEYS[1:]}, time=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at))), at)
+        self.reporter.add(m["from"], m["grid"], MSK[1] * 1e6 + 1500 + m["hz"], m["snr"], at, "MSK144")
+
+
 def is_morse(m):
     """False for what noise, voice or data make of the Morse decoder: unknown
     characters, or hardly anything but the shortest letters."""
@@ -969,6 +1000,7 @@ class Log:
         self.activity = Activity(folder)
         self.packets = Packets(folder)
         self.ft8 = Ft8Log(folder)
+        self.msk = MskLog(folder, self.ft8.reporter)
         self.cw = CwLog(folder)
         self.qpsk = QpskLog(folder)
         self.beacon = BeaconLog(folder)
@@ -1404,6 +1436,7 @@ class Monitor:
                     lost[0] += 1
         threading.Thread(target=reader, daemon=True).start()
         c1, c2, c3, c4, c5 = dict(r.core1), dict(r.core2), dict(r.core3), dict(r.core4), dict(r.core5)
+        c3c = dict(r.core3c)
 
         def since(now, then, k):
             return (now.get(k, 0) - then.get(k, 0)) & 0xFFFFFFFF
@@ -1453,6 +1486,9 @@ class Monitor:
                     for m in r.ft8():
                         m["hz"] = round(m["hz"] - off)
                         self.log.ft8.add(m, clock.start())
+                    for m in r.msk():
+                        m["hz"] = round(m["hz"] - off)
+                        self.log.msk.add(m, clock.start())
                     for m in r.cw():
                         m["hz"] = round(m["hz"] - off)
                         if is_morse(m):
@@ -1466,13 +1502,14 @@ class Monitor:
                     self.levels[SSB] = (self.log.gate.db, self.log.gate.hang > 0)
                     sec = r.seq * 672.0 / RATE
                     busy = [r.status.kcycles] + [c.get("busy", 0) for c in (r.core1, r.core2, r.core3, r.core4, r.core5)]
-                    busy[3] += r.core3b.get("busy", 0)
+                    busy[3] += r.core3b.get("busy", 0) + r.core3c.get("busy", 0)
                     busy = load.add(sec, busy)
                     self.stats = {"seconds": round(sec), "load": busy[0], "loads": busy[1:],
                                   "ssb": {"lost": since(r.core4, c4, "lost"), "late": r.core4.get("late", 0)},
                                   "ft8": {"slots": since(r.core2, c2, "slots"), "lost": since(r.core2, c2, "lost"),
                                           "late": since(r.core2, c2, "late"), "work": round(r.core2.get("work", 0) * 1024 / 625e6, 2)},
                                   "cw": {"lost": since(r.core3, c3, "lost"), "carriers": since(r.core3, c3, "carriers")},
+                                  "msk": {"lost": since(r.core3c, c3c, "lost")},
                                   "qpsk": {k: since(r.core5, c5, k) for k in ("lost", "syncs", "bad", "messages")},
                                   "lost": lost[0], "resent": r.resent, "missed": r.missed, "slips": self.slips, "slip_why": list(why),
                                   "clipped": round(100.0 * clip / max(1, looked), 2)}

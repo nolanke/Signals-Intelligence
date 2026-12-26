@@ -12,6 +12,7 @@
 #include "ft8/decode.h"
 #include "ft8/encode.h"
 #include "ft8/message.h"
+#include "ftcalls.h"
 
 #define DECIM  8                        /* 25 kS/s to 3125 S/s, 500 samples per symbol */
 #define STEP   250                      /* half a symbol */
@@ -20,7 +21,6 @@
 #define CANDS  200
 #define SCORE  6
 #define PASSES 3                        /* looks at one period; after each what was found is taken away */
-#define CALLS  256
 #ifndef _TMS320C6X
 rx_block_t g_ft_in[RX_IN];
 #endif
@@ -43,29 +43,6 @@ static int d_on, d_i, d_n, d_seen, d_pass, d_row, d_more;
 static uint32_t d_block, d_work;
 static float d_noise;
 static uint8_t d_past[CANDS][FTX_PAYLOAD_LENGTH_BYTES];
-static struct { uint32_t n22; char call[12]; } h_call[CALLS];
-static int h_n;
-
-/* Callsigns heard in full, to put in place of the hashes in later messages. */
-static void save_hash(const char *call, uint32_t n22)
-{
-    int i;
-    for (i = 0; i < CALLS; i++) if (h_call[i].call[0] && h_call[i].n22 == n22) break;
-    if (i == CALLS) { i = h_n; h_n = (h_n + 1) % CALLS; }
-    h_call[i].n22 = n22;
-    strncpy(h_call[i].call, call, 11);
-    h_call[i].call[11] = 0;
-}
-
-static bool lookup_hash(ftx_callsign_hash_type_t type, uint32_t hash, char *call)
-{
-    int sh = type == FTX_CALLSIGN_HASH_22_BITS ? 0 : type == FTX_CALLSIGN_HASH_12_BITS ? 10 : 12, i;
-    for (i = 0; i < CALLS; i++) {
-        if (h_call[i].call[0] && h_call[i].n22 >> sh == hash) { strcpy(call, h_call[i].call); return true; }
-    }
-    return false;
-}
-static ftx_callsign_hash_interface_t k_hash = { lookup_hash, save_hash };
 
 void ft_init(void)
 {

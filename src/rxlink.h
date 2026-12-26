@@ -91,6 +91,19 @@ typedef struct {
 } tn_msg_t;
 typedef struct { uint32_t blocks, lost, busy, messages, sum; } tn_stat_t;
 
+/* MSK144, also on core 3 (mkrx.c) */
+#define RX_MSK 6                        /* in place of a core number below: core 3's second channel */
+#define MK_OUT 3
+typedef struct {
+    uint32_t seq, block;
+    int32_t hz, snr;                    /* from 144.3615 MHz; dB in 2500 Hz */
+    uint32_t how;                       /* bits put right + 256 * wrong bits in the sync words + 65536 * frames summed */
+    uint32_t kinds, starts;             /* as in ft_msg_t */
+    uint32_t text[FT_TEXT];
+    uint32_t sum;
+} mk_msg_t;
+typedef struct { uint32_t blocks, lost, busy, messages, sum; } mk_stat_t;
+
 #ifdef _TMS320C6X
 #define g_ft_out  ((ft_msg_t *)0x00800000u)             /* on core 0 */
 #define g_cr_out  ((cr_msg_t *)0x00800900u)
@@ -102,9 +115,12 @@ typedef struct { uint32_t blocks, lost, busy, messages, sum; } tn_stat_t;
 #define g_sb_out  ((sb_out_t *)0x00801000u)
 #define g_qp_stat (*(qp_stat_t *)0x00800FC0u)
 #define g_qp_out  ((qp_msg_t *)0x00802000u)
+#define g_mk_stat (*(mk_stat_t *)0x00801F80u)
+#define g_mk_out  ((mk_msg_t *)0x00804120u)
 #define g_ft_in   ((rx_block_t *)0x00801000u)           /* on core 2 */
 #define g_cr_in   ((rx_block_t *)0x00801000u)           /* on core 3 */
 #define g_tn_in   ((tn_block_t *)0x00800000u)           /* on core 3 */
+#define g_mk_in   ((rx_block_t *)0x00806100u)
 #define g_sb_in   ((rx_block_t *)0x00801000u)           /* on core 4 */
 #define g_qp_in   ((rx_block_t *)0x00801000u)           /* on core 5 */
 #else
@@ -116,13 +132,15 @@ extern sb_out_t g_sb_out[SB_OUT];
 extern sb_stat_t g_sb_stat;
 extern qp_msg_t g_qp_out[QP_OUT];
 extern qp_stat_t g_qp_stat;
+extern mk_msg_t g_mk_out[MK_OUT];
+extern mk_stat_t g_mk_stat;
 extern tn_msg_t g_tn_out[TN_OUT];
 extern tn_stat_t g_tn_stat;
 extern tn_block_t g_tn_in[TN_IN];
-extern rx_block_t g_ft_in[RX_IN], g_cr_in[RX_IN], g_sb_in[RX_IN], g_qp_in[RX_IN];
+extern rx_block_t g_ft_in[RX_IN], g_cr_in[RX_IN], g_sb_in[RX_IN], g_qp_in[RX_IN], g_mk_in[RX_IN];
 #endif
 
-/* Core 0. core: 2 to 5 */
+/* Core 0. core: 2 to 5, or RX_MSK */
 void rx_link_init(void);
 void sb_clear(void);                    /* forget audio of an earlier run */
 int sb_take(uint32_t block, uint32_t *w);               /* w: sb_out_t without the sum; 0: not there */
@@ -139,6 +157,8 @@ void cr_init(void);
 int cr_poll(void);
 void tn_init(void);
 int tn_poll(void);
+void mk_init(void);
+int mk_poll(void);
 /* Core 4 */
 void sb_init(void);
 int sb_poll(void);

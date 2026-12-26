@@ -308,6 +308,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"entries": e, "stations": stations, "report": log.packets.gate.state()})
         elif u.path == "/api/ft8":                          # newest first
             self.send(200, {"entries": log.ft8.newest(200), "furthest": log.ft8.furthest(), "report": log.ft8.reporter.state()})
+        elif u.path == "/api/msk":                          # newest first
+            self.send(200, {"entries": log.msk.newest(200), "furthest": log.msk.furthest(), "report": bool(log.msk.reporter.station)})
         elif u.path == "/api/cw":                           # newest first
             self.send(200, {"entries": log.cw.newest(200)})
         elif u.path == "/api/beacon":                       # GB3NGI, newest first, 24 hours
@@ -317,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/iss":                          # passes in the next 24 hours
             self.send(200, dict(iss.state(), sonate=sonate.state()))
         elif u.path == "/api/activity":                     # lowest frequency first
-            self.send(200, {"entries": log.activity.entries(), "levels": log.activity.levels(), "data": [R.APRS, R.ISS, R.FT8, R.CW, R.QPSK, R.BEACON],
+            self.send(200, {"entries": log.activity.entries(), "levels": log.activity.levels(), "data": [R.APRS, R.ISS, R.FT8, R.MSK, R.CW, R.QPSK, R.BEACON],
                             "step": R.STEP, "from": R.CENTRE - R.Activity.EDGE * R.STEP,
                             "to": R.CENTRE + R.Activity.EDGE * R.STEP, "keep": R.Activity.KEEP_DAYS})
         elif u.path == "/api/waterfall":                    # 24 hours in steps of 10 minutes

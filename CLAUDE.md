@@ -88,10 +88,10 @@ compiler is missing, say so; do not report that build as passing.
   (3072-tap polyphase filter, 192-point FFT with C64x+ intrinsics), squelch, FM,
   12.5 kS/s audio. Runs on core 0. The intrinsics and the plain C must give the
   same audio hash on PC and board
-- `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/cwrx_main.c` - core 3;
+- `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/tone.c`, `src/mkrx.c`, `src/mk144.c`, `src/cwrx_main.c` - core 3;
   `src/ssb.c`, `src/ssb_main.c` - core 4; `src/qpsk.c`, `src/qpsk_main.c` - core 5.
   `src/share.c` - records between cores; `src/rxlink.[ch]` - what passes between core 0
-  and these four, at fixed addresses (`link/c6472.cmd`, `link/c6472_rx.cmd`)
+  and these four, at fixed addresses (`link/c6472.cmd`, `link/c6472_rx.cmd`, core 3: `link/c6472_core3.cmd`). `src/ftcalls.h` - callsigns behind the hashes of FT8 and MSK144
 - `tests/il2p_model.py` - IL2P written from its specification, not from `qpsk.c`; gives the
   specification's three examples exactly
 - `tools/aprsis.py` - passes APRS packets heard on to APRS-IS (aprs.fi)
@@ -103,6 +103,7 @@ compiler is missing, say so; do not report that build as passing.
   C99 too; everything else stays C89
 - `third_party/mmsstv` - MMSSTV's SSTV receiver and transmitter as a library, LGPL v3, unchanged. `tools/sstv_rx.cpp` -
   the program around it (C++11); `tools/sstv.py` - starts it, writes PNG files
+- `tests/msk144/pings.wav` - 4 s cut from WSJT-X's two MSK144 samples (GPL v3)
 - `tests/ft8/` - two off-air FT8 recordings from ft8_lib and WSJT-X's decodes of them
 - `tools/radiolog.py` - `CHANNELS` list, dongle, CW removal (`frames`, `split`),
   WAV files and `log.jsonl`
@@ -293,6 +294,12 @@ No `login.json`: no password.
   Without a right CRC a packet counts only if nothing had to be repaired, and is not reported. `qpsk.jsonl`, 10 days. A receiver
   that has it without a right CRC waits 2 blocks for the others, else a good copy is lost. The stations also
   identify in 1200 baud AFSK: core 1 decodes that as a third channel. These are in the same list, not reported to the map.
+- MSK144, 144.360 MHz, by the user's choice (2026-12-26): `src/mk144.c` on core 3, the method, LDPC code and sync word of WSJT-X (GPL v3)
+  in whole numbers; `src/mkrx.c` passes blocks in and text (ft8_lib) out. 8 kS/s; every 0.29 s the last 0.58 s: lines in the squared signal
+  give place and frequency (up to 200 Hz off), then 1 frame or the sum of 2 or 3. Not done: the short messages (MSK40), and WSJT-X's sums of 4 to 7 frames.
+  During a search `mk_breathe()` lets CW and CTCSS run, or their blocks would be lost. PC trial, 28 pings each: 0.08 s at 5 dB 92%, at 3 dB 71%;
+  0.15 s at 1 dB 100%, at -1 dB 75%; none false in 5.2 hours of noise. The same text is reported once in 12 s. The list goes to guests, and the stations to
+  PSK Reporter in FT8's packets (it allows one in 5 minutes), by the user's choice. Best chance: the Quadrantids, 3 and 4 January.
 - CTCSS: `src/tone.c` on core 3 finds the low tone under the voice of the FM channels, by the user's choice (2026-12-26); core 0
   sends it the audio of every open one (`tn_send()`). 1250 S/s, the 50 standard tones every 0.5 s over the last 1.024 s; two looks in a
   row must agree, so 1.6 s are needed. At least 100 Hz of deviation, steady, and within 0.5% + 0.3 Hz: 150 Hz of
@@ -356,10 +363,10 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 
 | Core | Image | Job | Code | Tables | Data | Stack, heap | L2 free | Load, live | Load, board test |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 528 | 8 | 1.9 | 64% | 169 of 260 cycles per sample |
-| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 1.9 | 2.5% | 2.7% |
+| 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 523 | 8 | 6.6 | 64% | 169 of 260 cycles per sample |
+| 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 6.6 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
-| 3 | cwrx | CW and CTCSS | 17 + 14 | 3 | 344 | 16 | 188 | 2.3% | 2.4%, and 0.3% for four FM channels |
+| 3 | cwrx | CW, CTCSS and MSK144 | 47 + 19 | 4 | 421 | 16 | 56 | 13%, searching noise | CW 2.4%, four FM channels 0.3%, MSK144 8.1 to 9.2% |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
 | 5 | qpsk | 3600 baud packet | 18 + 3 | 3 | 210 | 16 | 334 | 40%, searching noise | 10.6% on clean signals |
 
@@ -369,7 +376,7 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - No `printf` in the net image: with its heap and buffers it took 34 KB. `run_net.js` reads `g_done` instead. The
   bench, APRS and CW programs still print; `build.py` gives them a heap of 8 KB.
 - `--gen_func_subsections=on` in `build.py`: the linker leaves out functions that nobody calls (ft8_lib, `kernels.c`).
-- A recorded channel costs 4 KB and almost no time. All 42 places (`MON_CH`: 35 channels, 6 decoders, 1 beacon) are taken, and core 0 is
+- A recorded channel costs 4 KB and almost no time. All 43 places (`MON_CH`: 35 channels, 7 decoders, 1 beacon) are taken; `MON_VOICE` of them have a row of FM history, 1.4 KB, and core 0 is nearly
   full. For more, raise it and lower `MON_RING` by 6 for each. If `MON_RING` is changed, the number in `fetch_audio()` in `radiolog.py` must stay 10 below it.
 - RAM shared by all cores: 768 KB at 0x00200000 (SPRS612G section 5.1), 405 KB free. DDR2 is not used: slow without cache.
 - Core 4 is short of memory, not of time. Cores 3 and 5 have the most room.
@@ -549,6 +556,8 @@ The first 16.5 KB of core 0 and 24 KB of cores 2 to 5 are for the records betwee
 - [x] APRS-IS takes the login and a packet heard live, 2026-12-26 01:16: EI2LLP
 - [ ] A packet passed on by us seen on aprs.fi
 - [x] CTCSS on core 3 of the board, 2026-12-26: three synthetic tones under voice, same as the PC, and none from hum
+- [x] MSK144 on core 3 of the board, 2026-12-26: three pings recorded off the air (WSJT-X's samples) and three synthetic, same as the PC
+- [ ] MSK144 on 144.360 decoded off the air
 - [ ] A CTCSS tone of a real station, live
 - [ ] A watch list email received
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one

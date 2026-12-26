@@ -28,7 +28,8 @@ static int at(int b) { return b < 0 ? b + MON_M : b >= MON_M ? b - MON_M : b; }
 static int16_t m_x[HIST + 2 * MON_MAX];
 static int16_t m_f[2 * MON_M], m_g[2 * MON_M];
 static int16_t m_iq[MON_CH][2 * MON_BLK];
-static int16_t m_fm[MON_CH][MON_ATAPS - 2 + MON_BLK];
+static int16_t m_fm[MON_VOICE][MON_ATAPS - 2 + MON_BLK];
+static uint8_t m_row[MON_CH];           /* whose row of m_fm; only some channels need one */
 static int m_hang[MON_CH];
 static int m_lo, m_part;         /* MON_BEACON: place in its oscillator, blocks of the 8 done */
 static int16_t m_two[2 * (MON_BTAPS - 1 + MON_BLK)];    /* MON_BETWEEN: half the sum of its two steps */
@@ -63,19 +64,22 @@ void mon_init(void)
     }
 }
 
+#define NEEDS_ROW(mode) ((mode) == MON_FM || (mode) == MON_PICTURE || (mode) == MON_BETWEEN || (mode) == MON_BEACON)
 int mon_channels(const int8_t *list, int n)
 {
-    int c, usb = 0, pk = 0, two = 0, slow = 0;
+    int c, usb = 0, pk = 0, two = 0, slow = 0, rows = 0;
     if (n < 1 || n > MON_CH) return 0;
     for (c = 0; c < n; c++) {
         if (list[2 * c] < -MON_M / 2 || list[2 * c] >= MON_M / 2) return 0;
-        if (list[2 * c + 1] < MON_FM || list[2 * c + 1] > MON_USB_UP) return 0;
+        if (list[2 * c + 1] < MON_FM || list[2 * c + 1] > MON_MSK) return 0;
         if (list[2 * c + 1] == MON_BEACON && slow++) return 0;
         if (list[2 * c + 1] == MON_BETWEEN && (two++ || list[2 * c] >= MON_M / 2 - 1)) return 0;
         if ((list[2 * c + 1] == MON_USB || list[2 * c + 1] == MON_USB_UP) && usb++) return 0;
         if (list[2 * c + 1] == MON_PACKET && ++pk > PK_CH) return 0;
+        if (NEEDS_ROW(list[2 * c + 1]) && ++rows > MON_VOICE) return 0;
     }
-    for (c = 0; c < n; c++) {
+    for (c = rows = 0; c < n; c++) {
+        m_row[c] = (uint8_t)(NEEDS_ROW(list[2 * c + 1]) ? rows++ : 0);
         g_mon_level[c].bin = list[2 * c];
         g_mon_level[c].mode = list[2 * c + 1];
         if (list[2 * c + 1] == MON_USB || list[2 * c + 1] == MON_USB_UP) rx_up(list[2 * c + 1] == MON_USB_UP);
@@ -160,7 +164,7 @@ static void demod(int c, int sig)
 {
     mon_audio_t *o = &g_mon_ring[g_mon_count % MON_RING];
     const int16_t *RESTRICT x = m_iq[c];
-    int16_t *RESTRICT f = m_fm[c];
+    int16_t *RESTRICT f = m_fm[m_row[c]];
     int32_t pi = x[0], pq = x[1];
     uint32_t h = g_mon_hash;
     int k, j;
@@ -205,7 +209,7 @@ static void between(int16_t *RESTRICT y)
 static void beacon(int c)
 {
     static int16_t pcm[MON_AUDIO];
-    int16_t *RESTRICT x = m_iq[c], *RESTRICT old = m_fm[c];
+    int16_t *RESTRICT x = m_iq[c], *RESTRICT old = m_fm[m_row[c]];
     int16_t *o = pcm + m_part * (MON_AUDIO / 8);
     int k, j;
     for (k = 0; k < MON_BLK; k++) {
@@ -253,10 +257,11 @@ static void block(void)
         if (g_mon_level[c].mode == MON_FT8) { rx_send(2, m_iq[c], m_block); continue; }
         if (g_mon_level[c].mode == MON_CW) { rx_send(3, m_iq[c], m_block); continue; }
         if (g_mon_level[c].mode == MON_QPSK) { rx_send(5, m_iq[c], m_block); continue; }
+        if (g_mon_level[c].mode == MON_MSK) { rx_send(RX_MSK, m_iq[c], m_block); continue; }
         if (g_mon_level[c].mode == MON_BEACON) { beacon(c); continue; }
         if (sig[c] && !m_hang[c]) {
             if (fresh >= CROWD) sig[c] = 0;
-            else for (k = 0; k < MON_ATAPS - 2; k++) m_fm[c][k] = 0;
+            else for (k = 0; k < MON_ATAPS - 2; k++) m_fm[m_row[c]][k] = 0;
         }
         if (sig[c]) m_hang[c] = g_mon_level[c].mode >= MON_PICTURE ? HOLD : HANG;
         g_mon_level[c].open = sig[c];

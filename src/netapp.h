@@ -23,12 +23,13 @@
                  25 kS/s                                           -> STATUS
        11 INJECT a = count from 0, 320 I/Q pairs of 16 bits at 25 kS/s in place of
                  the FT8 channel, or with a + 2^31 the CW channel, a + 2^30 the SSB channel,
-                 both the 3600 bit/s packet channel, for tests
+                 both the 3600 bit/s packet channel, a + 2^29 the MSK144 channel, for tests
                                    -> magic, 0x8B, next a wanted
        12 FT8    a = index  -> magic, 0x8C, index, 0, ft_stat_t without its sum; then,
                                if there is such a message, ft_msg_t from block to text
        13 CW     the same with 0x8D, cr_stat_t and cr_msg_t
        15 QPSK   the same with 0x8F, qp_stat_t and qp_msg_t
+       17 MSK    the same with 0x91, mk_stat_t and mk_msg_t
        16 TONE   the same with 0x90, tn_stat_t and tn_msg_t
        14 SSB    a = 0  -> magic, 0x8E, 0, blocks core 4 made too late, sb_stat_t
                  without its sum. The audio comes with 6

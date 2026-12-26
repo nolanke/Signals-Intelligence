@@ -10,11 +10,13 @@ sb_out_t g_sb_out[SB_OUT];
 sb_stat_t g_sb_stat;
 qp_msg_t g_qp_out[QP_OUT];
 qp_stat_t g_qp_stat;
+mk_msg_t g_mk_out[MK_OUT];
+mk_stat_t g_mk_stat;
 tn_msg_t g_tn_out[TN_OUT];
 tn_stat_t g_tn_stat;
 #endif
 static rx_block_t l_b;
-static uint32_t l_sent[4], l_half[4], l_phase, l_up, l_tone;
+static uint32_t l_sent[5], l_half[5], l_phase, l_up, l_tone;
 
 void rx_link_init(void)
 {
@@ -23,7 +25,10 @@ void rx_link_init(void)
     static const sb_stat_t k_sb = { 0, 0, 0, 0, 0 };
     static const qp_stat_t k_qp = { 0, 0, 0, 0, 0, 0, 0 };
     static const tn_stat_t k_tn = { 0, 0, 0, 0, 0 };
+    static const mk_stat_t k_mk = { 0, 0, 0, 0, 0 };
     int i;
+    for (i = 0; i < MK_OUT; i++) g_mk_out[i].seq = 0;
+    share_push(&g_mk_stat, &k_mk, SHARE_WORDS(mk_stat_t), 0);
     for (i = 0; i < TN_OUT; i++) g_tn_out[i].seq = 0;
     share_push(&g_tn_stat, &k_tn, SHARE_WORDS(tn_stat_t), 0);
     for (i = 0; i < FT_OUT; i++) g_ft_out[i].seq = 0;
@@ -34,11 +39,16 @@ void rx_link_init(void)
     share_push(&g_sb_stat, &k_sb, SHARE_WORDS(sb_stat_t), 0);
     share_push(&g_qp_stat, &k_qp, SHARE_WORDS(qp_stat_t), 0);
     sb_clear();
-    l_sent[0] = l_sent[1] = l_sent[2] = l_sent[3] = 0;
+    for (i = 0; i < 5; i++) l_sent[i] = 0;
     rx_phase(RX_NONE);
 }
 
-void rx_phase(uint32_t pos) { l_phase = pos < RX_SLOT ? pos : RX_NONE; l_half[0] = l_half[1] = l_half[2] = l_half[3] = 0; }
+void rx_phase(uint32_t pos)
+{
+    int i;
+    l_phase = pos < RX_SLOT ? pos : RX_NONE;
+    for (i = 0; i < 5; i++) l_half[i] = 0;
+}
 
 void rx_up(int up) { l_up = up ? 1u : 0u; }
 
@@ -59,13 +69,13 @@ int sb_take(uint32_t block, uint32_t *w)
 static void go(int core, uint32_t block)
 {
     uint32_t n = ++l_sent[core - 2];
-    rx_block_t *in = core == 2 ? g_ft_in : core == 3 ? g_cr_in : core == 4 ? g_sb_in : g_qp_in;
+    rx_block_t *in = core == 2 ? g_ft_in : core == 3 ? g_cr_in : core == 4 ? g_sb_in : core == 5 ? g_qp_in : g_mk_in;
     l_b.seq = n;
     l_b.block = block;
     /* 46875 blocks are exactly 80 times 15 s. */
     l_b.pos = l_phase == RX_NONE ? RX_NONE : (block % 46875u * RX_BLK + l_phase) % RX_SLOT;
     if (core == 4) l_b.pos = l_up;
-    share_push(&in[n % RX_IN], &l_b, SHARE_WORDS(rx_block_t), core);
+    share_push(&in[n % RX_IN], &l_b, SHARE_WORDS(rx_block_t), core == RX_MSK ? 3 : core);
 }
 
 void rx_send(int core, const int16_t *iq, uint32_t block)
@@ -86,7 +96,7 @@ void tn_send(void *audio)
 uint32_t rx_inject(int core, uint32_t half, const uint8_t *p)
 {
     uint32_t *d = l_b.iq + (half & 1u) * (RX_BLK / 2), *want = &l_half[core - 2];
-    uint32_t done = core == 2 ? g_ft_stat.blocks : core == 3 ? g_cr_stat.blocks : core == 4 ? g_sb_stat.blocks : g_qp_stat.blocks;
+    uint32_t done = core == 2 ? g_ft_stat.blocks : core == 3 ? g_cr_stat.blocks : core == 4 ? g_sb_stat.blocks : core == 5 ? g_qp_stat.blocks : g_mk_stat.blocks;
     int i;
     if (half != *want || l_sent[core - 2] - done >= (core == 4 ? 2u : RX_IN - 2u)) return *want;
     for (i = 0; i < RX_BLK / 2; i++, p += 4) d[i] = p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;

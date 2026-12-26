@@ -330,12 +330,12 @@ def active():
     return ok
 
 
-def ft8_slot(name):
+def ft8_slot(name, kind="ft8", hz=1000):
     """A 12 kS/s recording from tests/ft8 as the FT8 channel gives it: I/Q at
-    25 kS/s, audio of 1000 Hz at 0. The mirror image that a real signal leaves is
+    25 kS/s, audio of 1000 Hz (hz) at 0. The mirror image that a real signal leaves is
     outside what ft8.c lets through."""
     import wave
-    with wave.open(os.path.join(ROOT, "tests", "ft8", name + ".wav")) as w:
+    with wave.open(os.path.join(ROOT, "tests", kind, name + ".wav")) as w:
         assert w.getparams()[:3] == (1, 2, 12000)
         x = array.array("h", w.readframes(w.getnframes()))
     size = max(max(x), -min(x)) / 8000.0
@@ -344,12 +344,12 @@ def ft8_slot(name):
     for p in range(25):
         t = [k - 15 - p * 12 % 25 / 25.0 for k in range(32)]
         fir.append([(math.sin(math.pi * v) / (math.pi * v) if v else 1.0) * (0.54 + 0.46 * math.cos(math.pi * v / 16.5)) for v in t])
-    turn = [(math.cos(2 * math.pi * k / 25), -math.sin(2 * math.pi * k / 25)) for k in range(25)]
+    turn = [(math.cos(2 * math.pi * k * hz / 25000), -math.sin(2 * math.pi * k * hz / 25000)) for k in range(50)]
     out = array.array("h", bytes(4 * 376320))           # 588 blocks: 15 s and a little
     for n in range(min(376320, (len(x) - 32) * 25 // 12)):
         k = n * 12 // 25
         v = sum(map(operator.mul, x[k + 1:k + 33], fir[n % 25]))
-        c, s = turn[n % 25]
+        c, s = turn[n % 50]
         out[2 * n], out[2 * n + 1] = int(v * c), int(v * s)
     return out
 
@@ -385,11 +385,11 @@ FT8_KNOWN = [
 
 
 def inject(r, z, core, each=None):
-    """Send I/Q at 25 kS/s to core 2, 3, 4 or 5 in place of its channel."""
+    """Send I/Q at 25 kS/s to core 2, 3, 4 or 5 in place of its channel, or to core 3 in place of MSK144 (6)."""
     d = z.tobytes()
     for h in range(len(d) // 2560 * 2):
         for _ in range(4000):
-            r.link.send(r._msg(11, h | {2: 0, 3: 1 << 31, 4: 1 << 30, 5: 3 << 30}[core], r.session, d[1280 * h:1280 * h + 1280]))
+            r.link.send(r._msg(11, h | {2: 0, 3: 1 << 31, 4: 1 << 30, 5: 3 << 30, 6: 1 << 29}[core], r.session, d[1280 * h:1280 * h + 1280]))
             end = time.monotonic() + 0.02
             while r._take(r.link.recv(0.02)) != 0x8B and time.monotonic() < end:
                 pass
@@ -475,6 +475,95 @@ def cw(link):
     busy = r.core3["busy"] - before["busy"]
     if busy:
         print("Core 3 busy: %.1f%%" % (busy * 1024 / (t0 * 6.25e6)))
+    return ok
+
+
+# Parity bits of the LDPC(128,90) code, from WSJT-X (ldpc_128_90_generator.f90, GPL v3): bit k is in row r's sum
+MSK_PARITY = (
+              "a08ea80879050a5e94da994 59f3b48040ca089c81ee880 e4070262802e31b7b17d3dc 95cbcbaf032dc3d960bacc8 "
+              "c4d79b5dcc21161a254ffbc 93fde9cdbf2622a70868424 e73b888bb1b01167379ba28 45a0d0a0f39a7ad2439949c "
+              "759acef19444bcad79c4964 71eb4dddf4f5ed9e2ea17e0 80f0ad76fb247d6b4ca8d38 184fff3aa1b82dc66640104 "
+              "ca4e320bb382ed14cbb1094 52514447b90e25b9e459e28 dd10c1666e071956bd0df38 99c332a0b792a2da8ef1ba8 "
+              "7bd9f688e7ed402e231aaac 00fcad76eb647d6a0ca8c38 6ac8d0499c43b02eed78d70 2c2c764baf795b4788db010 "
+              "0e907bf9e280d2624823dd0 b857a6e315afd8c1c925e64 8deb58e22d73a141cae3778 22d3cb80d92d6ac132dfe08 "
+              "754763877b28c187746855c 1d1bb7cf6953732e04ebca4 2c65e0ea4466ab9f5e1deec 6dc530ca37fc916d1f84870 "
+              "49bccbbee152355be7ac984 e8387f3f4367cf45a150448 8ce25e03d67d51091c81884 b798012ffa40a93852752c8 "
+              "2e43307933adfca37adc3c8 ca06e0a42ca1ec782d6c06c c02b762927556a7039e638c 4a3e9b7d08b6807f8619fac "
+              "45e8030f68997bb68544424 7e79362c16773efc6482e30 "
+).split()
+
+
+def msk_tones(to, who, grid):
+    """The 144 tones of a standard MSK144 message, from its description in WSJT-X (genmsk_128_90.f90) and
+    in "The FT4 and FT8 Communication Protocols", QEX July 2020. Not made with our own code or ft8_lib."""
+    def call(c):
+        if c == "CQ":
+            return 2
+        al = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        c, n = (c if c[2].isdigit() else " " + c).ljust(6), 0
+        for v, size, first in zip(c, (37, 36, 10, 27, 27, 27), (0, 1, 1, 10, 10, 10)):
+            n = n * size + (0 if first == 10 and v == " " else al.index(v) - first)
+        return 2063592 + 4194304 + n
+    g = ((ord(grid[0]) - 65) * 18 + ord(grid[1]) - 65) * 100 + int(grid[2:])
+    m = "{:028b}0{:028b}00{:015b}001".format(call(to), call(who), g)
+    crc = int(m, 2) << 19
+    for k in range(95, 12, -1):
+        if crc >> k & 1:
+            crc ^= 0x35D7 << (k - 13)
+    m += "{:013b}".format(crc)
+    m += "".join(str(bin(int(p, 16) >> 2 & int(m, 2)).count("1") & 1) for p in MSK_PARITY) if len(m) == 90 else ""
+    s = [2 * int(c) - 1 for c in "01110010" + m[:48] + "01110010" + m[48:]]
+    out = []
+    for i in range(72):
+        out += [1 - (s[2 * i + 1] * s[2 * i] + 1) // 2, 1 + (s[2 * i + 1] * s[(2 * i + 2) % 144] - 1) // 2]
+    return out
+
+
+# message, Hz from 144.3615, seconds: start and length, dB in 2500 Hz
+MSK_KNOWN = [(("CQ", "EI0TST", "IO53"), 120, 1.0, 0.16, 8), (("EI0TST", "GW4XYZ", "IO81"), -90, 3.1, 0.3, 3), (("CQ", "DL1ABC", "JN58"), 30, 5.0, 1.2, 0)]
+
+
+def msk_channel():
+    """The MSK144 step at 25 kS/s: three pings in noise."""
+    rnd, sigma, n = random.Random(12), 60.0, 8 * 25000
+    noise = [rnd.gauss(0, sigma) for _ in range(99991)]
+    out = array.array("h")
+    for k in range(n):
+        out.append(int(noise[k % 99991])), out.append(int(noise[(3 * k + 7) % 99991]))
+    for (to, who, grid), hz, at, sec, db in MSK_KNOWN:
+        amp, ph, t = sigma * math.sqrt(2 * 2500 / 25e3 * 10 ** (db / 10.0)), 0.7, msk_tones(to, who, grid)
+        for k in range(int(sec * 25000)):
+            ph += 2 * math.pi * (hz - 1000 + (500 if t[k * 2 // 25 % 144] else -500)) / 25000
+            i = 2 * (int(at * 25000) + k)
+            out[i] += int(amp * math.cos(ph))
+            out[i + 1] += int(amp * math.sin(ph))
+    return out
+
+
+def msk(link):
+    """MSK144 on core 3: pings recorded off the air (samples of WSJT-X, 2018-12-11), and
+    messages of known strength. Each comes out once, and nothing else."""
+    import radiolog as R
+    if "msk" not in _mon:
+        _mon["msk"] = ft8_slot("pings", "msk144", 2500)[:4 * 640 * 164], msk_channel()
+    r, ok = R.Radio(link), True
+    r.open()
+    for z, want in zip(_mon["msk"], (["K1JT WA4CQG EM72", "CQ W4IMD EM84", "CQ KD9VV EN71"], [" ".join(k[0]) for k in MSK_KNOWN])):
+        got, was = [], (dict(r.core3), dict(r.core3b), dict(r.core3c))
+        r.ask(10, 0, r.session)
+        inject(r, z, 6, lambda: got.extend(r.msk()))
+        time.sleep(1)
+        got += r.msk()
+        r.cw(), r.tones()
+        good = [m["text"] for m in got] == want and r.core3c["lost"] == was[2]["lost"] and r.core3["lost"] == was[0]["lost"] and r.core3b["lost"] == was[1]["lost"]
+        if want[0].startswith("CQ"):
+            first = got[0]["block"] - (1.0 + 0.08) / 0.0256 if got else 0
+            good &= len(got) == 3 and all(abs(m["hz"] - hz) <= 6 and abs(m["snr"] - db) <= 4 and (m["to"], m["from"], m["grid"]) == who
+                                          and at - 0.05 < (m["block"] - first) * 0.0256 < at + sec + 0.1 for m, (who, hz, at, sec, db) in zip(got, MSK_KNOWN))
+        busy = r.core3c["busy"] - was[2]["busy"]
+        print("MSK144: %s%s: %s" % ("; ".join("%s (%+d Hz, %d dB, %d put right)" % (m["text"], m["hz"], m["snr"], m["fixed"]) for m in got) or "nothing",
+                                    ", core 3 busy %.1f%%" % (busy * 1024 / (len(z) / 50000.0 * 6.25e6)) if busy else "", "OK" if good else "WRONG"))
+        ok &= good
     return ok
 
 

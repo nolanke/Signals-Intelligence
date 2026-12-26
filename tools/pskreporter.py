@@ -1,4 +1,4 @@
-"""Reports the FT8 stations heard to PSK Reporter (https://pskreporter.info), as
+"""Reports the FT8 and MSK144 stations heard to PSK Reporter (https://pskreporter.info), as
 https://pskreporter.info/pskdev.html describes: UDP to report.pskreporter.info,
 port 4739, at most one packet in 5 minutes, a callsign once an hour.
 
@@ -38,7 +38,7 @@ def receiver(callsign, locator, software):
 
 
 def record(s, test=False):
-    return (_text(s["call"]) + struct.pack(">Ib", s["hz"], max(-128, min(127, s["snr"]))) + _text("FT8")
+    return (_text(s["call"]) + struct.pack(">Ib", s["hz"], max(-128, min(127, s["snr"]))) + _text(s.get("mode", "FT8"))
             + bytes([0x81 if test else 1]) + _text(s["grid"]) + struct.pack(">I", s["time"]))
 
 
@@ -77,23 +77,24 @@ class Reporter:
         if station and not send:
             threading.Thread(target=self._run, daemon=True).start()
 
-    def add(self, call, grid, hz, snr, at):
+    def add(self, call, grid, hz, snr, at, mode="FT8"):
         """A station heard at `at` (seconds since 1970) on hz. Returns True if it will be sent."""
         # <CALL>: known only by its hash, which can belong to another one
         if not self.station or not CALL.match(call) or call == self.station["callsign"]:
             return False
         grid = grid if GRID.match(grid) else ""
+        key = (call, mode)
         with self.lock:
-            when, known = self.told.get(call, (0, ""))
-            wait = next((s for s in self.wait if s["call"] == call), None)
+            when, known = self.told.get(key, (0, ""))
+            wait = next((s for s in self.wait if (s["call"], s["mode"]) == key), None)
             if wait:                                    # not sent yet: complete it
                 wait["grid"] = wait["grid"] or grid
-                self.told[call] = (when, wait["grid"])
+                self.told[key] = (when, wait["grid"])
                 return False
             if at - when < (EVERY if grid and not known else AGAIN):
                 return False
-            self.told[call] = (at, grid or known)
-            self.wait.append({"call": call, "grid": grid or known, "hz": int(hz), "snr": int(snr), "time": int(at)})
+            self.told[key] = (at, grid or known)
+            self.wait.append({"call": call, "grid": grid or known, "hz": int(hz), "snr": int(snr), "time": int(at), "mode": mode})
         return True
 
     def _send(self, data):
