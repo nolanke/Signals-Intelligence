@@ -101,6 +101,7 @@ compiler is missing, say so; do not report that build as passing.
 - `tools/oscarwatch.py` - reports satellites heard to OscarWatch
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
 - `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
+- `tools/aircraft.py` - aircraft that reflect GB3NGI
 - `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
 - `third_party/ft8_lib` - FT8 synchronisation, error correction and messages, MIT
   licence, C99. Its README.txt names the two changes. `ft8.c` and `ft8fine.c` use its headers and are
@@ -306,6 +307,11 @@ No `login.json`: no password.
   During a search `mk_breathe()` lets CW and CTCSS run, or their blocks would be lost. PC trial, 28 pings each: 0.08 s at 5 dB 92%, at 3 dB 71%;
   0.15 s at 1 dB 100%, at -1 dB 75%; none false in 5.2 hours of noise. The same text is reported once in 12 s. The list goes to guests, and the stations to
   PSK Reporter in FT8's packets (it allows one in 5 minutes), by the user's choice. Best chance: the Quadrantids, 3 and 4 January.
+- Aircraft scatter, by the user's choice (2026-12-26): `tools/aircraft.py`, on the PC, from the slice of GB3NGI. Only the plain carrier is used, 38 s of every 2 minutes. An echo is a line
+  beside it whose Doppler shift falls: positive before the aircraft crosses the line from the beacon to here, negative afterwards. The sum along each straight line, -2 to +1 Hz/s, up to 260 Hz off, must be 2.45
+  times the noise in the 23 s part, 2.9 in the 14 s part: once in 50000 cycles of simulated noise; 2.0 and 2.35 where an aircraft seen in the last 4.5 minutes should be. Left out: rising lines,
+  the same line on both sides (hum), lines that are there without the carrier (a whistle), and readings beside a stronger line. Seen that day at 13:55 and 14:07, 13 to 18 dB
+  under the carrier, -0.15 to -0.35 Hz/s; not compared with real flights. `aircraft.jsonl`, 10 days, a line for each time seen, `n` the aircraft. Section "Aircraft scatter" (`GET /api/aircraft`); guests see it, by the user's choice.
 - WSPR, 144.4905 MHz (dial 144.489 USB), by the user's choice (2026-12-26): core 0 sends the step of the beacon GB3NGI, which has it too
   (3 kHz up), to core 5 as a second channel (`RX_WP`). `src/wspr.c`: the method, sync word and metric table of WSJT-X (`wsprd.c`, GPL v3), and a
   sequential decoder after Phil Karn, KA9Q, written anew. 375 S/s, 100 Hz each way, 114 s of each 2 minutes. `src/wsprx.c` passes blocks in and the 50 bits out;
@@ -636,6 +642,8 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
   through the whole chain
 - [x] SSTV: synthetic pictures in 36 modes, on the PC, 2026-12-25
+- [x] Aircraft scatter from GB3NGI, live, 2026-12-26, in slices recorded that day
+- [ ] Aircraft scatter compared with a known flight
 - [x] GB3NGI found in both cycles of a real recording, by the PC program, 2026-12-25: -10 dB
 - [x] The same live, through the board, 2026-12-25 07:40: -7 dB
 - [ ] A real SSTV picture, from 144.500 or a satellite

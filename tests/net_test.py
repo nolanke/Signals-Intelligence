@@ -1496,7 +1496,7 @@ def password():
         check("may correct", [b'"edit": true' in ask("/api/status", **k)[1] for k in (dict(cookie=cookie), dict(cookie=cookie, via="192.168.0.7"), dict(port=out, cookie=guest))] == [True, False, False])
         check("text here", [ask("/api/text", "POST", b, cookie=cookie)[0] for b in ('{"id":"../x","text":"y"}', "[]", "", '{"id":1,"text":"y"}')] == [409, 400, 400, 400])
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
-        check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"]])
+        check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening", "aircraft")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"], ["entries"]])
         shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
         check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
         shown = [{k for e in json.loads(ask("/api/log", **k)[1])["entries"] for k in e} & {"ctcss", "dtmf", "dcs", "carrier"} for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
@@ -1838,6 +1838,45 @@ def pictures():
         ok &= not lg.pictures() and not lg.counts["errors"]
     print("SSTV pictures, export, deleting, voice and noise: %s" % ("OK" if ok else "WRONG"))
     return ok
+
+
+def scatter():
+    """Aircraft beside the beacon's carrier: one that crosses the path is found, on both sides, as one; a carrier alone, a whistle, hum on
+    both sides and a line that rises are not."""
+    import tempfile, beacon as B, radiolog as R
+    rnd, bad, n, day = random.Random(8), [], R.BeaconLog.CYCLE, 1798200000 // 120 * 120
+    noise = [complex(rnd.gauss(0, 70), rnd.gauss(0, 70)) for _ in range(n)]
+    amp = lambda db: math.sqrt(9800 * 500 / B.RATE * 10 ** (db / 10.0))
+
+    def cycle(lines):
+        """The carrier at -5 dB and lines of (dB, Hz from it at 77.25 s, Hz/s, with the carrier only)."""
+        rnd.shuffle(noise)
+        x, all = list(noise), [(-5, 0, 0, True)] + lines
+        for db, hz, slope, keyed in all:
+            a, first = amp(db), rnd.random() * 6
+            for k in range(n):
+                t = k / B.RATE
+                if not keyed or 64 < t < 90 or 103 < t:
+                    x[k] += a * cmath.exp(1j * (first + 2 * math.pi * ((hz - 45) * (t - 77.25) + slope / 2 * (t - 77.25) ** 2)))
+        return x
+    with tempfile.TemporaryDirectory() as d:
+        log = R.AircraftLog(d)
+        for i, (what, lines) in enumerate((("the carrier alone", []), ("a whistle", [(-15, 60, 0, False)]), ("hum", [(-15, 50, 0, True), (-15, -50, 0, True)]), ("a rising line", [(-14, -90, 0.6, True)]))):
+            log.look(cycle(lines), -45.2, day + 120 * i)
+            if log.list:
+                bad.append("%s: %s" % (what, log.list))
+                log.list = []
+        log.look(cycle([(-19, 14, -0.3, True), (-17, -120, -1.0, True)]), -45.2, day + 1200)       # -14 and -12 dB from the carrier
+        log.look(cycle([(-19, 14 - 0.3 * 120, -0.3, True)]), -45.2, day + 1320)
+        got = R.AircraftLog(d).shown()
+    near = lambda e, a, b, drift, db: abs(e["from"] - a) < 1.6 and abs(e["to"] - b) < 1.6 and abs(e["drift"] - drift) <= 0.15 and abs(e["db"] - db) <= 2
+    one = [e for e in got if near(e, -120, -120 - 34.5, -1.0, -12)]
+    two = [e for e in got if near(e, 14, 14 - 0.3 * 154.5, -0.3, -14)]
+    cross = time.strftime("%H:%M", time.localtime(day + 1200 + 77.25 + 14 / 0.3))
+    if len(got) != 2 or not one or not two or not 3 <= two[0]["seen"] <= 4 or abs(int(two[0]["crossed"][-2:]) - int(cross[-2:])) % 58 > 1 or one[0]["seen"] != 2:
+        bad.append("aircraft %s" % got)
+    print("Aircraft beside GB3NGI: %s" % ("WRONG: " + "; ".join(bad) if bad else "OK"))
+    return not bad
 
 
 def beacons():

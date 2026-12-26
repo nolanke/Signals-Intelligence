@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aprsis, beacon, calls, dsplink as L, interference, mentions, oscarwatch, packetmap, sstv, wspr, wsprnet
+import aircraft, aprsis, beacon, calls, dsplink as L, interference, mentions, oscarwatch, packetmap, sstv, wspr, wsprnet
 import pskreporter as P
 import training
 from isspass import place
@@ -992,6 +992,35 @@ class PrintLog(Records):
     NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum", "key")
 
 
+class AircraftLog(Records):
+    """Reflections of GB3NGI by aircraft, see aircraft.py. One line for each time one is seen; n: the number of the aircraft."""
+    NAME, KEYS = "aircraft.jsonl", ("time", "n", "doppler", "drift", "db")
+
+    def look(self, x, hz, at, rest=None):
+        """x: one cycle that began at `at`; hz: where the beacon is."""
+        stamp = lambda t: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+        for e in aircraft.echoes(x, hz, rest):
+            t, sure = at + e.pop("at"), e.pop("sure")
+            with self.lock:
+                last = {v["n"]: v for v in self.list[-20:]}
+            n = aircraft.goes_on([(k, time.mktime(time.strptime(v["time"], "%Y-%m-%d %H:%M:%S")), v["doppler"], v["drift"]) for k, v in last.items()], t, e)
+            if n or sure:
+                self.put(dict(e, time=stamp(t), n=n or max(last, default=0) + 1), t)
+
+    def shown(self, n=100):
+        """One entry for each aircraft, newest first. crossed: about when its Doppler shift went through 0, if that was within 3 minutes."""
+        out = {}
+        for e in self.newest(1000)[::-1]:
+            out.setdefault(e["n"], []).append(e)
+        all = []
+        for seen in list(out.values())[::-1][:n]:
+            near, crossed = min(seen, key=lambda e: abs(e["doppler"])), None
+            if near["drift"] < 0 and abs(near["doppler"] / near["drift"]) <= 180:
+                crossed = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.mktime(time.strptime(near["time"], "%Y-%m-%d %H:%M:%S")) - near["doppler"] / near["drift"]))
+            all.append({"time": seen[0]["time"], "last": seen[-1]["time"], "seen": len(seen), "from": seen[0]["doppler"], "to": seen[-1]["doppler"], "drift": near["drift"], "db": max(e["db"] for e in seen), "crossed": crossed})
+        return all
+
+
 class BeaconLog(Records):
     """GB3NGI, one entry every 2 minutes, heard or not. hz: how far off the dongle is, at least mostly."""
     NAME, KEYS = "beacon.jsonl", ("time", "db", "hz", "heard")
@@ -999,7 +1028,7 @@ class BeaconLog(Records):
 
     def __init__(self, folder=FOLDER):
         Records.__init__(self, folder)
-        self.cycle, self.got = None, []
+        self.cycle, self.got, self.aircraft = None, [], AircraftLog(folder)
 
     def add(self, block, pcm, start):
         """160 complex samples that end with this block; start: UTC of the first sample of all."""
@@ -1019,6 +1048,8 @@ class BeaconLog(Records):
         if m:
             at = cycle * beacon.CYCLE
             self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)), "db": m[0], "hz": m[1], "heard": m[2]}, at)
+            if m[2]:
+                self.aircraft.look(x[:self.CYCLE], m[1], at, lambda: time.sleep(0.01))
 
     def offset(self, now=None):
         """Hz that the dongle reads too high, all over the band: the middle one of the last hour's
