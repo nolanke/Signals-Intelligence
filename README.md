@@ -124,13 +124,14 @@ Benchmark:
 - [x] 3600 baud packet and 1200 baud identification on 144.950 MHz, and reports to the OARC packet map
 - [x] Beacon GB3NGI
 - [x] APRS packets passed on to APRS-IS
+- [x] CTCSS tones of FM signals
 
 Only with synthetic signals so far:
 
-- [ ] CTCSS tones of FM signals
 - [ ] MSK144 (recordings of others: yes)
 - [ ] WSPR (a recording of others on the PC: yes)
 - [ ] Digital voice recognised: DMR, C4FM, D-STAR (synthetic: yes)
+- [ ] DTMF digits, the 1750 Hz tone and DCS codes (synthetic: yes)
 - [ ] SSTV pictures
 - [x] Packets from a satellite, SONATE-2, on 145.825 MHz
 - [ ] Packets from the ISS

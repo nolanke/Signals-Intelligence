@@ -1434,7 +1434,10 @@ def password():
         for i in range(400):
             c = ("V17", 145.2125) if i == 3 else ("RV52", 145.65)
             f.write(json.dumps({"id": "t%d_%s" % (i, c[0]), "time": time.strftime("%Y-%m-%d") + " 00:%02d:%02d" % (i // 60, i % 60), "channel": c[0], "mhz": c[1],
-                                "place": "", "seconds": 1, "db": -30, "file": "t%d.wav" % i, "wave": []}) + "\n")
+                                "place": "", "seconds": 1, "db": -30, "file": "t%d.wav" % i, "wave": [], "ctcss": [77.0], "dtmf": ["159"], "dcs": ["023"], "carrier": 120}) + "\n")
+    with open(os.path.join(d, "digital.jsonl"), "w") as f:
+        for m in ("DMR", "DTMF 159"):
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "channel": "V17", "mhz": 145.2125, "mode": m}) + "\n")
     with open(os.path.join(d, "login.json")) as f:
         check("hash only", "Test" not in f.read())
     # The page asks ten things at once: all must find room to wait, even while the server is
@@ -1490,6 +1493,10 @@ def password():
         check("text here", [ask("/api/text", "POST", b, cookie=cookie)[0] for b in ('{"id":"../x","text":"y"}', "[]", "", '{"id":1,"text":"y"}')] == [409, 400, 400, 400])
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
         check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"]])
+        shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
+        check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
+        shown = [{k for e in json.loads(ask("/api/log", **k)[1])["entries"] for k in e} & {"ctcss", "dtmf", "dcs", "carrier"} for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
+        check("recordings for guests", shown == [{"ctcss", "dtmf", "dcs", "carrier"}, {"ctcss"}])
         check("satellite reports", [ask("/api/oscar", "POST", b, **k)[0] for b, k in (('{"id":"x","send":true}', dict(port=out, cookie=guest)), ('{"id":"x","send":true}', dict(cookie=cookie, via="100.64.0.9")),
                                     ('{"id":"x","send":true}', {}), ('{"id":"x","send":true}', dict(cookie=cookie)), ('{"id":"x","send":1}', dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
               and json.loads(ask("/api/oscar", port=out, cookie=guest)[1]) == {"on": False, "entries": []})
@@ -1999,8 +2006,9 @@ def tones(link):
                     lg.add(*a)
                 for t in r.tones():
                     got.append(t)
-                    lg.ctcss(*t[:3])
+                    lg.tone(*t)
         kept = {R.CHANNELS[c][0]: t.get("ctcss") for c, t in lg.open.items() if t.get("ctcss")}
+    got = [(b, c, what / 10.0, m, dev) for b, c, what, m, dev in got]
     heard = {R.CHANNELS[c][0]: hz for _, c, hz, _, _ in got}
     ok = heard == want and len(got) == len(want) and kept == {k: [v] for k, v in want.items()} and r.core3b["lost"] == was["lost"]
     print("CTCSS tones: %s; %d blocks lost: %s" % (", ".join("%s %.1f Hz (measured %.2f, %d Hz deviation, after %.1f s)" % (R.CHANNELS[c][0], hz, m, dev, b * 0.0256) for b, c, hz, m, dev in got),
@@ -2051,7 +2059,7 @@ def digital(link):
                 r._drain(r.WINDOW)
                 r.fetch_audio()
                 for t in r.tones():
-                    lg.ctcss(*t[:3])
+                    lg.tone(*t)
         for e in R.Log(d).digital.newest():
             got.setdefault(e["channel"], []).append(e["mode"])
         lg.finish()
@@ -2059,6 +2067,59 @@ def digital(link):
     ok = got == want and not lost
     print("Digital voice: %s; %d blocks lost%s: %s" % (", ".join("%s %s" % (c, " and ".join(m)) for c, m in sorted(got.items())) or "none", lost,
                                                       "; core 3 busy %.1f%%, four channels open" % (busy * 1024 / (1.4 * 6.25e6)) if busy else "", "OK" if ok else "WRONG"))
+    return ok
+
+
+def golay(code):
+    """The 23 bits of a DCS code, first bit sent first: nine of the code, 100, eleven of the Golay code
+    x^11 + x^10 + x^6 + x^5 + x^4 + x^2 + 1. The published word of 023 is 763813 hexadecimal."""
+    r = (0x800 | code) << 11
+    for i in range(22, 10, -1):
+        r ^= (0xC75 << i - 11) * (r >> i & 1)
+    return [(r << 12 | 0x800 | code) >> i & 1 for i in range(23)]
+
+
+def calls(link):
+    """Core 3: DCS under a voice, DTMF and the 1750 Hz tone, once each and nothing from the voice alone. They go into the list and to
+    the recording; a carrier 400 Hz off is measured. Digits too close together or too few are speech."""
+    import tempfile, calls as C, radiolog as R
+    if "calls" not in _mon:
+        v, w, word = speech(), lambda f: 2 * math.pi * f / 12500, golay(0o754)
+        voice = [0.6 * (v[k % len(v)] if v else math.sin(w(1000) * k)) for k in range(28000)]
+        low = lambda k: sum(word[int((k + j) * 134.4 / 12500) % 23] - 0.5 for j in range(-20, 21)) / 41 * 2
+        keys = [(0, 0)] * 2500
+        for a, b in ((697, 1209), (770, 1336), (852, 1477), (941, 1633)):       # 1, 5, 9, D
+            keys += [(a, b)] * 800 + [(0, 0)] * 800
+        keys += [(0, 0)] * 2500 + [(1750, 0)] * 5000
+        _mon["calls"] = fm_channels([(145.5, 12, [400 / 2500.0 + 0.2 * low(k + 40) + voice[k] for k in range(28000)]),
+                                     (145.2125, 12, [sum(0.45 * math.sin(w(f) * k) for f in p if f) for k, p in enumerate(keys)]),
+                                     (145.7375, 8, voice)], 2.24) + fm_channels([], 0.8)
+    r, u = R.Radio(link), _mon["calls"]
+    r.open()
+    was, got = dict(r.core3b), {}
+    with tempfile.TemporaryDirectory() as d:
+        lg = R.Log(d)
+        for i in range(0, len(u), R.CHUNK):
+            r.data(u[i:i + R.CHUNK])
+            if r.seq % 200 == 0:
+                r._drain(r.WINDOW)
+                for a in r.fetch_audio():
+                    lg.add(*a)
+                for t in r.tones():
+                    lg.tone(*t)
+        lg.finish()
+        for e in R.Log(d).digital.newest():
+            got.setdefault(e["channel"], []).insert(0, e["mode"])
+        off = {e["channel"]: e["hz"] for e in lg.prints.newest()}
+        kept = {e["channel"]: e.get("dcs") for e in lg.entries if e.get("dcs")}
+        guest = [e["mode"] for e in lg.digital.shown(True)]
+    lost, busy = r.core3b["lost"] - was["lost"], r.core3b["busy"] - was["busy"]
+    ok = got == {"S20": ["DCS 754"], "V17": ["DTMF 159D", "1750 Hz tone"]} and sorted(guest) == ["1750 Hz tone", "DCS 754"] and not lost
+    # The word has more ones than zeros, or fewer: that shifts the middle of the carrier.
+    ok &= kept in ({}, {"S20": ["754"]}) and abs(off["S20"] - off["RV59"] - 400 - 500 * (2 * sum(golay(0o754)) / 23.0 - 1)) < 20 and golay(0o23) == [0x763813 >> i & 1 for i in range(23)]
+    ok &= C.dialled([(0, "1"), (10, "2"), (12, "3"), (20, "4"), (200, "5"), (210, "6")]) == ["124"] and C.dialled([(0, "9"), (7, "9"), (9, "6")]) == []
+    print("Calls: %s; carriers %s Hz; %d blocks lost%s: %s" % (", ".join("%s %s" % (c, " and ".join(m)) for c, m in sorted(got.items())) or "none", ", ".join("%s %+.0f" % x for x in sorted(off.items())), lost,
+                                                              "; core 3 busy %.1f%%, three channels open" % (busy * 1024 / (2.24 * 6.25e6)) if busy else "", "OK" if ok else "WRONG"))
     return ok
 
 

@@ -57,7 +57,7 @@ def build(log, start, end, channel="", note="", places=None, now=None):
     h = lambda v: html.escape(str(v))
     data = [("FT8", "ft8.csv", log.ft8, ("from", "to", "grid", "snr", "hz", "text")), ("MSK144", "msk144.csv", log.msk, ("from", "to", "grid", "snr", "hz", "text")), ("WSPR", "wspr.csv", log.wspr, ("from", "grid", "dbm", "snr", "hz", "drift")), ("CW", "cw.csv", log.cw, ("mhz", "wpm", "snr", "seconds", "text")),
             ("APRS and ISS packets", "packets.csv", log.packets, ("mhz", "from", "path", "info")),
-            ("Digital voice", "digital.csv", log.digital, ("channel", "mhz", "mode")),
+            ("Digital voice and calls", "digital.csv", log.digital, ("channel", "mhz", "mode")),
             ("Packets on 144.950 MHz", "packets-144950.csv", log.qpsk, ("from", "to", "kind", "info"))]
     fd, path = tempfile.mkstemp(suffix=".zip", prefix="export-")
     try:
@@ -91,7 +91,7 @@ def build(log, start, end, channel="", note="", places=None, now=None):
                     put(shown[-1][0], b)
                 place = places.get(e["channel"], e["place"])
                 rows.append([e["time"], utc(e["time"]), e["channel"], "%.4f" % e["mhz"], place, e["seconds"], e["db"],
-                             text or "", "yes" if first is not None else "", first or "", name, digest.hexdigest(), tuned(e), " ".join(s[0] for s in shown), " ".join("%.1f" % v for v in e.get("ctcss", []))])
+                             text or "", "yes" if first is not None else "", first or "", name, digest.hexdigest(), tuned(e), " ".join(s[0] for s in shown), " ".join("%.1f" % v for v in e.get("ctcss", [])), " ".join(e.get("dcs", [])), " ".join(e.get("dtmf", [])), e.get("carrier", "")])
                 said = h(text) if text else "<small>%s</small>" % ("No words recognised" if text == "" else "Not transcribed")
                 if e.get("pictures"):
                     said = "".join('<a href="%s"><img src="%s" alt="SSTV picture"></a><br><small>SSTV picture, %s, %d of %d lines, from %s</small><br>'
@@ -100,8 +100,8 @@ def build(log, start, end, channel="", note="", places=None, now=None):
                     said += "<br><small>Corrected by a person. The computer had written: %s</small>" % h(first or "nothing")
                 lines.append('<tr><td class="t">%s<br><small>%s UTC</small></td><td>%s<br><small>%.4f MHz<br>%s</small></td><td class="n">%s s</td><td class="n">%s dB</td>'
                              '<td>%s<br><a href="%s">%s</a><br><code>SHA-256 %s</code></td></tr>'
-                             % (h(e["time"]), h(utc(e["time"])), h(e["channel"]), e["mhz"], h(place) + (h("; tuned " + tuned(e)) if "tuned" in e else "") + ("; CTCSS tone %s Hz" % " and ".join("%.1f" % v for v in e["ctcss"]) if "ctcss" in e else ""), h(e["seconds"]), h(e["db"]), said, h(name), h(name), digest.hexdigest()))
-            put("recordings.csv", table(["time_local", "time_utc", "channel", "mhz", "place", "seconds", "level_db", "text", "corrected_by_a_person", "text_by_computer", "file", "sha256", "tuned_off_channel", "pictures", "ctcss_hz"], rows))
+                             % (h(e["time"]), h(utc(e["time"])), h(e["channel"]), e["mhz"], h(place) + (h("; tuned " + tuned(e)) if "tuned" in e else "") + ("; CTCSS tone %s Hz" % " and ".join("%.1f" % v for v in e["ctcss"]) if "ctcss" in e else "") + h("".join("; %s %s" % (k.upper(), ", ".join(e[k])) for k in ("dcs", "dtmf") if k in e)) + ("; carrier %+d Hz" % e["carrier"] if "carrier" in e else ""), h(e["seconds"]), h(e["db"]), said, h(name), h(name), digest.hexdigest()))
+            put("recordings.csv", table(["time_local", "time_utc", "channel", "mhz", "place", "seconds", "level_db", "text", "corrected_by_a_person", "text_by_computer", "file", "sha256", "tuned_off_channel", "pictures", "ctcss_hz", "dcs", "dtmf", "carrier_off_hz"], rows))
             more = []
             for title, name, rec, keys in data if not channel else ():
                 got = [e for e in reversed(rec.newest(1000000)) if start <= e["time"] <= end]

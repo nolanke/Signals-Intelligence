@@ -27,6 +27,7 @@ LAUNCHER = os.path.join(CCS, "scripting", "launcher.mjs")
 lock = threading.Lock()
 radio = {"state": "off", "error": None, "monitor": None, "gain": 36.0}      # guarded by lock
 log = R.Log()
+PRIVATE = ("dtmf", "dcs", "carrier")                         # of a recording: not for guests
 PLACES = {c[0]: c[2] for c in R.CHANNELS + [R.NET]}               # today's names, for old recordings too
 texts = None                                            # a Transcriber, set at the start
 
@@ -303,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
                 if g["found"] <= (300 if want else 50) and len(few) < 2000:      # so that a busy one leaves room for the others
                     few.append(x)
             self.send(200, {"groups": sorted(groups.values(), key=lambda g: g["last"], reverse=True), "found": len(e), "mentions": n, "mail": dict(mail.state(), sent=0, waiting=0, error=None) if self.public else mail.state(), "transcripts": bool(texts and texts.ready), "entries":
-                            [dict(x, place=PLACES.get(x["channel"], x["place"]), said=texts.get(x["id"]) if texts else None) for x in few]})
+                            [dict({k: v for k, v in x.items() if not (self.public and k in PRIVATE)}, place=PLACES.get(x["channel"], x["place"]), said=texts.get(x["id"]) if texts else None) for x in few]})
         elif u.path == "/api/packets":                      # newest first
             e, stations = log.packets.shown()
             self.send(200, {"entries": e, "stations": stations, "report": log.packets.gate.state()})
@@ -314,7 +315,7 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/wspr":                         # newest first
             self.send(200, {"entries": log.wspr.newest(200), "furthest": log.wspr.furthest(), "report": log.wspr.net.state()})
         elif u.path == "/api/digital":                      # newest first
-            self.send(200, {"entries": log.digital.newest(200)})
+            self.send(200, {"entries": log.digital.shown(self.public)})
         elif u.path == "/api/opening":                      # is 2 m open?
             self.send(200, opened.state())
         elif u.path == "/api/cw":                           # newest first

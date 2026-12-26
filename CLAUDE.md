@@ -88,7 +88,7 @@ compiler is missing, say so; do not report that build as passing.
   (3072-tap polyphase filter, 192-point FFT with C64x+ intrinsics), squelch, FM,
   12.5 kS/s audio. Runs on core 0. The intrinsics and the plain C must give the
   same audio hash on PC and board
-- `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/tone.c`, `src/digital.c`, `src/mkrx.c`, `src/mk144.c`, `src/cwrx_main.c` - core 3;
+- `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/tone.c`, `src/digital.c`, `src/calls.c`, `src/mkrx.c`, `src/mk144.c`, `src/cwrx_main.c` - core 3;
   `src/ssb.c`, `src/ssb_main.c` - core 4; `src/qpsk.c`, `src/wspr.c`, `src/wsprx.c`, `src/qpsk_main.c` - core 5.
   `src/share.c` - records between cores; `src/rxlink.[ch]` - what passes between core 0
   and these four, at fixed addresses (`link/c6472.cmd`, `link/c6472_rx.cmd`, core 3: `link/c6472_core3.cmd`, core 5: `link/c6472_core5.cmd`). `src/ftcalls.h` - callsigns behind the hashes of FT8 and MSK144
@@ -171,7 +171,7 @@ No `login.json`: no password.
 - `GET /api/packets` - APRS packets: newest 100 from satellites, newest 20 of each station on 144.800, and `stations` with their counts
   (one that beacons all day had pushed the first satellite packets off the list, 2026-12-25); `/api/ft8`, `/api/cw` - newest 200;
   `furthest`: the most distant FT8 station of the 10 days, km between locator squares
-- `GET /api/wspr` - newest 200, `furthest`, `report`: state of the reports to WSPRnet; `GET /api/digital` - digital voice heard, newest 200
+- `GET /api/wspr` - newest 200, `furthest`, `report`: state of the reports to WSPRnet; `GET /api/digital` - digital voice, DTMF, 1750 Hz and DCS heard, newest 200; guests do not get the digits
 - `GET /api/opening` - `now`: why 2 m counts as open at the moment; `entries`: the last 20 openings
 - `GET /api/qpsk` - newest 200 packets of 144.950; `report`: state of the packet map reports
 - `GET /api/waterfall` - which step was active in each 10 minutes of the last 24 hours, how
@@ -324,6 +324,17 @@ No `login.json`: no password.
 - Openings: `tools/opening.py` looks every minute, by the user's choice (2026-12-26): FT8 (two messages) or WSPR from 500 to 3500 km in the last hour, or the beacon
   GB3NGI 8 dB stronger than the middle of all its measurements (at least 12 hours of them). A single FT8 message can be a meteor or an aircraft: F6DBI, 639 km, 2026-12-26, was
   probably one. A line on the page, for guests too, and one email for each opening (`Mail.note()`), after 3 quiet hours the next; an email that waits over 3 hours is dropped. `openings.jsonl`.
+- Calls: `src/calls.c`, called by `tone.c` on core 3, finds DTMF digits, the 1750 Hz tone and DCS codes, by the user's choice (2026-12-26). They come as
+  "tones" too, see `tn_msg_t`; `tools/calls.py` makes them into names and strings. DTMF: every 12.8 ms the last 25.6 ms of the difference of neighbouring
+  samples, which weakens a CTCSS tone; 65% of the sound in one low and one high tone, twice in a row. Speech has single ones (38 of our recordings of
+  179 minutes), so the PC wants three digits, each 77 ms to 1.5 s after the one before. 1750 Hz: 0.15 s. DCS: 1.024 s folded over the 23 bits, a right Golay word, twice in a row.
+  Where the word begins is not known, so aliases get the usual name; the code upside down (`inverted()`) is not told apart, for which way up is right is not confirmed.
+  PC trial, C/N in 12.5 kHz: DTMF of 40 ms at 9 dB, most digits at 7; DCS all 105 codes at 7 dB; no CTCSS tone taken for DCS; no DCS and no 1750 Hz in 179 minutes
+  of recordings, nothing in 40 of noise. DTMF was in three or four recordings of V17 of 2026-12-25. In `digital.jsonl`, even if the recording goes, and with the recording
+  (`dcs`, `dtmf`). Digits can be the commands of a repeater: guests see neither them nor `dcs` and `carrier` until the user says so.
+- Fingerprints: `calls.fingerprint()` on the PC keeps in `prints.jsonl`, 10 days, of each FM transmission of half a second or more: carrier off the channel (the dongle's
+  error taken off), deviation, the frequency in the first 150 ms every 5 ms, and the CTCSS tone as measured. The user's wish (2026-12-26): tell stations apart. Not done:
+  putting them into groups; first see from live data what differs. The saved WAV files cannot be used, a high-pass took the carrier off. Through a repeater it is always the repeater.
 - CTCSS: `src/tone.c` on core 3 finds the low tone under the voice of the FM channels, by the user's choice (2026-12-26); core 0
   sends it the audio of every open one (`tn_send()`). 1250 S/s, the 50 standard tones every 0.5 s over the last 1.024 s; two looks in a
   row must agree, so 1.6 s are needed. At least 100 Hz of deviation, steady, and within 0.5% + 0.3 Hz: 150 Hz of
@@ -395,7 +406,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 | 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 523 | 8 | 5.1 | 64% | 169 of 260 cycles per sample |
 | 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 5.1 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
-| 3 | cwrx | CW, CTCSS, digital voice and MSK144 | 51 + 19 | 4 | 426 | 16 | 46 | 13%, searching noise | CW 2.4%, CTCSS and digital voice on four FM channels 4.3%, MSK144 8.1 to 9.2% |
+| 3 | cwrx | CW, CTCSS, calls, digital voice and MSK144 | 51 + 19 | 4 | 426 | 16 | 46 | 13%, searching noise | CW 2.4%, CTCSS, calls and digital voice on four FM channels 6 to 7%, MSK144 8.1 to 9.2% |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
 | 5 | qpsk | 3600 baud packet and WSPR | 33 + 18 | 3 | 416, and 265 of shared RAM | 16 | 78 | 40%, searching noise | Packets 10.4% on clean signals, WSPR 4.6% with three stations |
 
@@ -593,8 +604,11 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [ ] A WSPR station reported to WSPRnet (tested only against a server of our own)
 - [x] Digital voice recognised on core 3 of the board, 2026-12-26: DMR from a repeater and not, C4FM and D-STAR, synthetic, same as the PC
 - [ ] Digital voice of a real station
+- [x] DTMF, 1750 Hz and DCS on core 3 of the board, 2026-12-26: synthetic, same as the PC; 5.1% of core 3 with three channels, 6 to 7% with four
+- [ ] DTMF, 1750 Hz or DCS of a real station, live
+- [ ] Stations told apart by their fingerprints
 - [ ] An opening noticed live
-- [ ] A CTCSS tone of a real station, live
+- [x] A CTCSS tone of a real station, live, 2026-12-26: RV52 67.0 Hz at 09:33, RV59 110.9 Hz at 09:58
 - [ ] A watch list email received
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
   through the whole chain

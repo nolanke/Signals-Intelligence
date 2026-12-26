@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aprsis, beacon, dsplink as L, mentions, oscarwatch, packetmap, sstv, wspr, wsprnet
+import aprsis, beacon, calls, dsplink as L, mentions, oscarwatch, packetmap, sstv, wspr, wsprnet
 import pskreporter as P
 import training
 from isspass import place
@@ -264,12 +264,12 @@ class Radio(L.Client):
         return out
 
     def tones(self, first=False):
-        """New CTCSS tones from core 3 as (block, channel, standard tone in Hz, as measured, deviation in Hz).
-        Up to 0.4 Hz it is no tone but digital voice: DIGITAL, in tenths."""
+        """What core 3 found on the FM channels as (block, channel, what, as measured in Hz, deviation in Hz).
+        what: the standard CTCSS tone in 1/10 Hz, or another number of tn_msg_t in src/rxlink.h."""
         out = []
         for d in self._records(16, ("blocks", "lost", "busy", "messages"), self.core3b, 20, 8, first):
             block, ch, tone, chz, dev = struct.unpack_from("<5I", d)
-            out.append((block, ch, tone / 10.0, chz / 100.0, dev))
+            out.append((block, ch, tone, chz / 100.0, dev))
         return out
 
     def fetch_audio(self):
@@ -945,12 +945,22 @@ KINDS = {"C": "Connect", "D": "Disconnect", "UA": "Accepted", "DM": "Not connect
 
 
 class DigitalLog(Records):
-    """Digital voice heard on the FM channels: which mode, not who. The recordings themselves are noise and not kept."""
+    """Digital voice heard on the FM channels: which mode, not who. The recordings themselves are noise and not kept.
+    Also the calls of analogue radios: DTMF, 1750 Hz and DCS."""
     NAME, KEYS = "digital.jsonl", ("time", "channel", "mhz", "mode")
 
     def add(self, c, mode, now=None):
         now = now or time.time()
-        self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "channel": CHANNELS[c][0], "mhz": CHANNELS[c][1], "mode": DIGITAL[mode]}, now)
+        self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "channel": CHANNELS[c][0], "mhz": CHANNELS[c][1], "mode": DIGITAL.get(mode, mode)}, now)
+
+    def shown(self, public, n=200):
+        """Newest first. The digits can be the commands of a repeater: not for guests."""
+        return [e for e in self.newest(100000) if not (public and e["mode"].startswith("DTMF"))][:n]
+
+
+class PrintLog(Records):
+    """What sets one transmitter apart from others, see calls.fingerprint(): of every FM transmission of half a second or more."""
+    NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone")
 
 
 class BeaconLog(Records):
@@ -1059,6 +1069,7 @@ class Log:
         self.qpsk = QpskLog(folder)
         self.beacon = BeaconLog(folder)
         self.digital = DigitalLog(folder)
+        self.prints = PrintLog(folder)
         self.openings = OpeningLog(folder)
         self.open, self.counts = {}, collections.Counter()
         self.work = queue.Queue()
@@ -1084,24 +1095,35 @@ class Log:
             t["blocks"] += [(0, array.array("h", bytes(2 * AUDIO)))] * (block - t["next"])
             t["next"] = block
         if t and (block != t["next"] or len(t["blocks"]) >= (self.MAX_PICTURES if c in PICTURES else self.MAX_BLOCKS)):
-            tones = t.get("ctcss") if block == t["next"] else None              # only cut for its length
+            tones = {k: t[k][-1:] for k in ("ctcss", "dcs") if t.get(k)} if block == t["next"] else None      # only cut for its length
             self.close(c)
             t = None
         if not t:
             t = self.open[c] = {"start": time.time() - BLOCK_S, "blocks": [], "power": 0}
             if tones:
-                t["ctcss"] = tones[-1:]
+                t.update(tones)
         t["blocks"].append((sig, pcm))
         t["next"] = block + 1
         t["power"] = max(t["power"], power)
 
-    def ctcss(self, block, c, hz):
-        """A CTCSS tone (tone.c) goes with the recording that has this block; digital voice into its own list."""
-        if hz < 1:
-            return self.digital.add(c, round(hz * 10))
+    def tone(self, block, c, what, measured=0, dev=0):
+        """What core 3 found, see Radio.tones(). It goes with the recording that has this block; digital voice into its own list."""
+        if what in DIGITAL:
+            return self.digital.add(c, what)
         t = self.open.get(c)
-        if c != SSB and t and t["next"] - len(t["blocks"]) <= block <= t["next"] + 8 and hz not in t.setdefault("ctcss", []):
-            t["ctcss"].append(hz)
+        if c == SSB or not t or not t["next"] - len(t["blocks"]) <= block <= t["next"] + 8:
+            return
+        if what >= calls.DCS:
+            kind, v = "dcs", calls.dcs(what - calls.DCS)
+        elif what == calls.BURST:
+            kind, v = "burst", True
+        elif calls.DTMF <= what < calls.DTMF + 16:
+            return t.setdefault("digits", []).append((block, calls.DIGITS[what - calls.DTMF]))
+        else:
+            kind, v = "ctcss", what / 10.0
+            t.setdefault("measured", (measured, dev))
+        if v not in t.setdefault(kind, []):
+            t[kind].append(v)
 
     def close(self, c):
         t = self.open.pop(c)
@@ -1209,7 +1231,15 @@ class Log:
                     for e in reversed(self.entries) if e.get("pictures") for i, p in reversed(list(enumerate(e["pictures"])))][:n]
 
     def _save(self, c, t):
-        found = []
+        found, seen = [], None
+        dialled = calls.dialled(t.get("digits", ()))
+        for v in ["DTMF " + s for s in dialled] + ["1750 Hz tone"] * ("burst" in t) + ["DCS " + s for s in t.get("dcs", ())]:
+            self.digital.add(c, v, t["start"])          # also if there are no words, when the recording goes
+        if c != SSB and c not in PICTURES:              # those move by Doppler
+            seen = calls.fingerprint(t["blocks"], self.beacon.offset() + (CHANNELS[c][1] - CENTRE - BINS[c] * STEP) * 1e6)
+        if seen:
+            self.prints.put(dict({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"])), "channel": CHANNELS[c][0], "seconds": round(len(t["blocks"]) * BLOCK_S, 1),
+                                  "db": dbfs(t["power"]), "tone": t.get("measured")}, **seen), t["start"])
         if c in PICTURES:
             found = self._pictures(t["blocks"])
             pcm, why = (uncut if found or like_sstv(t["blocks"]) else lambda b: clean(steady(b)))(t["blocks"])
@@ -1242,6 +1272,9 @@ class Log:
             self.counts["pictures"] += len(found)
         if t.get("ctcss"):
             e["ctcss"] = t["ctcss"]
+        for k, v in (("dcs", t.get("dcs")), ("dtmf", dialled), ("carrier", seen and int(round(seen["hz"], -1)))):
+            if v or v == 0:
+                e[k] = v
         if t.get("tuned"):
             hz, e["tuned_sure"] = stations(t["tuned"])
             e["tuned"] = [int(round((v - self.beacon.offset()) / 10.0)) * 10 for v in hz]
@@ -1523,7 +1556,7 @@ class Monitor:
                             self.log.beacon.add(n, x, clock.start())
                     r.slow.clear()
                     for v in r.tones():
-                        self.log.ctcss(*v[:3])
+                        self.log.tone(*v)
                     self.log.tick(int(r.status.next * 7 / 640) - 4)
                 if r.seq % 800 == 0:
                     r.ask(7, 0, r.session)

@@ -145,9 +145,9 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
       <th class="num">Tone</th><th class="num">Late by</th><th>Message</th></tr></thead><tbody id="ft8rows"></tbody></table></div></div>
   </section>
   <section id="digital">
-    <h2 class="grp"><button data-fold="digital" aria-expanded="false" aria-controls="digitalbox"><i></i>Digital voice <span class="sum" id="digitalsum"></span></button></h2>
-    <div class="fold" id="digitalbox" hidden><p class="note" style="margin:0 0 10px">DMR, Fusion and D-STAR on the FM channels: which mode, not who. The sound is not kept.</p>
-    <div class="scroll tall"><table class="act cw"><thead><tr><th>Time</th><th>Channel</th><th class="num">MHz</th><th>Mode</th></tr></thead><tbody id="digitalrows"></tbody></table></div></div>
+    <h2 class="grp"><button data-fold="digital" aria-expanded="false" aria-controls="digitalbox"><i></i>Digital voice and calls <span class="sum" id="digitalsum"></span></button></h2>
+    <div class="fold" id="digitalbox" hidden><p class="note" style="margin:0 0 10px">On the FM channels. DMR, Fusion and D-STAR: which mode, not who. Calls of analogue radios: DTMF digits, the 1750 Hz tone that opens repeaters, and DCS codes. The sound is only kept if there are words in it.</p>
+    <div class="scroll tall"><table class="act cw"><thead><tr><th>Time</th><th>Channel</th><th class="num">MHz</th><th>What</th></tr></thead><tbody id="digitalrows"></tbody></table></div></div>
   </section>
   <section id="wspr">
     <h2 class="grp"><button data-fold="wspr" aria-expanded="false" aria-controls="wsprbox"><i></i>WSPR on 144.4905 MHz <span class="sum" id="wsprsum"></span></button></h2>
@@ -217,6 +217,10 @@ function span(s) { var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; re
 function ctcss(e) {                                         /* the low tone under the voice */
   return e.ctcss ? '<br><small title="CTCSS tone under the voice">' + e.ctcss.map(function (v) { return fmt(v, 1); }).join(", ") + " Hz tone</small>" : "";
 }
+function calls(e) {                                         /* what else the DSP found in it */
+  return (e.dcs ? '<br><small title="Digital code under the voice">DCS ' + esc(e.dcs.join(", ")) + "</small>" : "") + (e.dtmf ? "<br><small>DTMF " + esc(e.dtmf.join(", ")) + "</small>" : "") +
+    (e.carrier != null ? '<br><small title="How far the carrier is off the channel">carrier ' + (e.carrier > 0 ? "+" : e.carrier < 0 ? "−" : "") + Math.abs(e.carrier) + " Hz</small>" : "");
+}
 function tuned(e) {
   if (!e.tuned) return "";
   return '<br><small title="Tuned by the DSP from the pitch of the voice' + (e.tuned_sure ? "" : ". Not certain") + '">' + e.tuned.map(function (v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + " Hz"; }).join(" and ") + (e.tuned_sure ? "" : " ?") + '</small>';
@@ -229,7 +233,7 @@ function wave(e) {
     '</g><g class="done" style="clip-path:inset(0 100% 0 0)">' + p + '</g></svg><span class="cap"></span></span>';
 }
 function row(e) {
-  return '<tr data-id="' + esc(e.id) + '" data-g="' + esc(e.channel) + '" data-s="' + e.seconds + '"><td>' + esc(e.time) + '</td><td><b>' + esc(e.channel) + '</b></td><td class="num">' + fmt(e.mhz, 4) + tuned(e) + ctcss(e) +
+  return '<tr data-id="' + esc(e.id) + '" data-g="' + esc(e.channel) + '" data-s="' + e.seconds + '"><td>' + esc(e.time) + '</td><td><b>' + esc(e.channel) + '</b></td><td class="num">' + fmt(e.mhz, 4) + tuned(e) + ctcss(e) + calls(e) +
     '</td><td class="num">' + fmt(e.seconds, 1) + ' s</td><td class="num">' + fmt(e.db, 1) + ' dB</td><td><button class="play" aria-label="Play ' + esc(e.channel + " " + e.time) + '">&#9654;</button>' +
     wave(e) + '<div class="said"></div></td><td><a class="save" href="/api/audio?id=' + encodeURIComponent(e.id) + '" download="' + esc(e.id) + '.wav" aria-label="Download ' + esc(e.channel + " " + e.time) + '">Download</a></td></tr>';
 }
@@ -522,7 +526,7 @@ function digital(p) {
   latest("digital", p.entries);
   $("digitalrows").innerHTML = p.entries.map(function (e) {
     return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.channel) + '</b></td><td class="num">' + fmt(e.mhz, 4) + '</td><td>' + esc(e.mode) + '</td></tr>'; }).join("") ||
-    '<tr><td colspan="4"><small>No digital voice heard yet.</small></td></tr>';
+    '<tr><td colspan="4"><small>None heard yet.</small></td></tr>';
 }
 function wspr(p) {
   sum("wspr", p.entries);
@@ -608,7 +612,7 @@ function latest(k, list) {                                  /* who was heard las
   if (who) $(k + "sum").textContent += " · most recent " + who.from;
 }
 /* A small bar for each DSP core: how much of its time is used. */
-var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW, CTCSS tones, digital voice and MSK144", "SSB, tuned by itself", "3600 baud packets and WSPR"];
+var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW, CTCSS tones, calls, digital voice and MSK144", "SSB, tuned by itself", "3600 baud packets and WSPR"];
 function cores(s, c) {                                      /* c: load of the PC, null: not known yet, false: not told */
   var v = [s.load].concat(s.loads || []), t = s.load === undefined ? [] : CORES.map(function (d, i) {
     return "Core " + i + ", " + d + ": " + (v[i] === undefined ? "idle" : v[i] < 1 ? "under 1%" : fmt(v[i]) + "%"); });
