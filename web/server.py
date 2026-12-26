@@ -283,14 +283,14 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/status":
             s = dict(status(), local=not self.public and self.peer() == "127.0.0.1", edit=self.may_edit(), export=not self.public, pc=pc.look())
             if self.public:                                 # nothing about this PC
-                s.update(folder=None, pc=False, error=s["error"] and "The receiver has a problem.")
+                s.update(channels=[c for c in s["channels"] if c["name"] not in R.INPUTS], folder=None, pc=False, error=s["error"] and "The receiver has a problem.")
             self.send(200, s)
         elif u.path == "/api/log":                          # newest first
             want, day = q.get("channel", [""])[0], q.get("day", [""])[0]
             hit = texts.mentioned() if texts else set()
             with log.lock:
                 e = [x for x in log.entries if (not want or x["channel"] == want)
-                     and x["time"].startswith(day)]
+                     and x["time"].startswith(day) and not (self.public and x["channel"] in R.INPUTS)]
             n = sum(x["id"] in hit for x in e)
             if q.get("mention"):                            # only those with a term of the watch list
                 e = [x for x in e if x["id"] in hit]
@@ -327,7 +327,10 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/oscar":                        # reports to OscarWatch; not for guests
             self.send(200, {"on": False, "entries": []} if self.public else log.packets.oscar.state())
         elif u.path == "/api/transmitters":                 # heard directly, with their fingerprints; not for guests
-            self.send(200, {"entries": [] if self.public else log.transmitters()})
+            self.send(200, {"stations": [] if self.public else log.known.shown()})
+        elif u.path == "/api/transmissions" and not self.public:       # of one station, n; without: that fit several
+            n = q.get("n", [""])[0]
+            self.send(200, {"entries": log.transmissions(int(n) if n.isdecimal() and len(n) < 10 else None)})
         elif u.path == "/api/iss":                          # passes in the next 24 hours
             self.send(200, dict(iss.state(), sonate=sonate.state()))
         elif u.path == "/api/activity":                     # lowest frequency first
@@ -343,7 +346,10 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/picture":
             self.send_picture(q.get("id", [""])[0], q.get("n", ["1"])[0])
         elif u.path == "/api/audio":
-            self.send_audio(q.get("id", [""])[0])
+            key = q.get("id", [""])[0]
+            if self.public and key.rpartition("_")[2] in R.INPUTS:      # whoever disturbs a repeater need not know that it is heard here
+                return self.send(404, {"error": "no such recording"})
+            self.send_audio(key)
         else:
             self.send(404, {"error": "not found"})
 
@@ -371,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.door.allowed(self.headers.get("Cookie")):
             return self.send(401, {"error": "log in first"})
         here = not self.public and self.peer() == "127.0.0.1"
-        if not (here or u.path in ("/api/text", "/api/oscar", "/api/interference") and self.may_edit()):
+        if not (here or u.path in ("/api/text", "/api/oscar", "/api/interference", "/api/station") and self.may_edit()):
             return self.send(403, {"error": "Only the PC with the dongle can start or stop, and only the home network can correct."})
         origin = self.headers.get("Origin")
         if origin and origin not in (("http://%s:%d" % (HOST, PORT), "http://localhost:%d" % PORT) if here else ("http://" + (self.headers.get("Host") or ""),)):
@@ -416,7 +422,17 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
             except (ValueError, KeyError, TypeError):
                 return self.send(400, {"error": "bad request"})
-            err = log.mark(when, channel, on)
+            err = log.known.mark(when, channel, on)
+            return self.send(409, {"error": err}) if err else self.send(200, {"saved": True})
+        if u.path == "/api/station":                        # {"n", "call"}, null: none; or {"n", "forget": true}
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                d = json.loads(self.rfile.read(n)) if 0 < n <= 1000 else None
+                if type(d["n"]) is not int or not 0 < d["n"] < 1 << 31 or d.get("forget") is not True and not (d["call"] is None or isinstance(d["call"], str)):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.send(400, {"error": "bad request"})
+            err = log.known.forget(d["n"]) if d.get("forget") else log.known.name(d["n"], d["call"])
             return self.send(409, {"error": err}) if err else self.send(200, {"saved": True})
         if u.path == "/api/stop":
             with lock:

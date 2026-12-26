@@ -95,6 +95,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
   .osc th:nth-child(5), .osc td:nth-child(5) { display: table-cell; } .wspr th:nth-child(n+6), .wspr td:nth-child(n+6) { display: none; }
 }
 .stn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}.stn svg{width:28px;height:28px;border-radius:5px;background:#fff;border:1px solid var(--axis)}.stn.maybe svg{opacity:.4}.stn.bad svg{border:2px solid #c62828}
+.stnmore table{width:100%}.stnmore td{white-space:normal}
 </style>
 </head>
 <body>
@@ -151,9 +152,9 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <div class="scroll tall"><table class="act cw"><thead><tr><th>Time</th><th>Channel</th><th class="num">MHz</th><th>What</th></tr></thead><tbody id="digitalrows"></tbody></table></div></div>
   </section>
   <section id="trans" hidden>
-    <h2 class="grp"><button data-fold="trans" aria-expanded="false" aria-controls="transbox"><i></i>Transmitters heard directly <span class="sum" id="transsum"></span></button></h2>
-    <div class="fold" id="transbox" hidden><p class="note" id="transnote" style="margin:0 0 10px">Each transmitter has its picture, from its carrier, how it settles, and its tone: the same picture is probably the same transmitter, a faint one with a question mark only has about the same carrier. Mark a transmission as interference, and others like it are named here. A match is a reason to look closer, not a proof. Outputs of repeaters are left out: there it is always the repeater itself.</p>
-    <div class="scroll tall"><table class="act osc wspr"><thead><tr><th>Station</th><th>Time</th><th>Channel</th><th class="num">Length</th><th class="num">Level</th><th class="num">Carrier off by</th><th class="num">Tone</th><th>Interference</th></tr></thead><tbody id="transrows"></tbody></table></div></div>
+    <h2 class="grp"><button data-fold="trans" aria-expanded="false" aria-controls="transbox"><i></i>Stations heard directly <span class="sum" id="transsum"></span></button></h2>
+    <div class="fold" id="transbox" hidden><p class="note" id="transnote" style="margin:0 0 10px">Each transmitter has its picture, from its carrier, how it settles, and its tone: the same picture is probably the same transmitter. Not sure: only its carrier is alike. Callsigns heard are from the transcripts and can be the other station's, or a recording that is played, so only you give a station its callsign. Mark a transmission as interference, and others like it are named here. Kept for 90 days, the counts for good. A match is a reason to look closer, not a proof. Outputs of repeaters are left out: there it is always the repeater itself.</p>
+    <div class="scroll tall"><table class="act osc wspr"><thead><tr><th>Station</th><th>Callsign</th><th class="num">Transmissions</th><th>Last heard</th><th>First</th><th>Channels</th><th></th></tr></thead><tbody id="transrows"></tbody></table></div></div>
   </section>
   <section id="wspr">
     <h2 class="grp"><button data-fold="wspr" aria-expanded="false" aria-controls="wsprbox"><i></i>WSPR on 144.4905 MHz <span class="sum" id="wsprsum"></span></button></h2>
@@ -546,23 +547,56 @@ function icon(s, bad) {
   }
   return '<span class="stn' + (s[1] ? "" : " maybe") + (bad ? " bad" : "") + '" title="Station ' + s[0] + (s[1] ? "" : ", not sure: only the carrier is alike") + (bad ? ". Marked as interference, or like it" : "") + '"><svg viewBox="0 0 7 7" aria-hidden="true"><path fill="hsl(' + Math.round(s[0] * 137.5 % 360) + ' 60% 42%)" d="' + d + '"/></svg>' + s[0] + (s[1] ? "" : " ?") + "</span>";
 }
+var ear = new Audio(), hearing = null;                      /* outside the table, which is made again at every refresh */
+ear.onended = ear.onerror = function () { hearing = null; if (shownStn !== null) one(); };
+var shownStn = null, mayStn = false;                       /* the station whose transmissions are shown; "" for the unclear ones */
 function trans(p, may) {                                    /* not for guests: they get none */
-  var like = p.entries.filter(function (e) { return e.like && e.like.why.length; }), marked = p.entries.filter(function (e) { return e.marked; });
-  $("trans").hidden = !p.entries.length;
-  $("transsum").innerHTML = (like.length ? '<span class="tag">' + fmt(like.length) + " like marked interference</span> " : "") + (marked.length ? fmt(marked.length) + " marked · " : "") + (p.entries.length ? "last " + when(p.entries[0].time) : "");
-  $("transrows").innerHTML = p.entries.map(function (e) {
-    var l = e.like;
-    return "<tr><td>" + icon(e.station, e.marked || l && l.why.length) + "</td><td>" + esc(e.time) + "</td><td><b>" + esc(e.channel) + "</b>" + (e.id ? ' <small><a href="/api/audio?id=' + encodeURIComponent(e.id) + '" target="_blank">listen</a></small>' : "") + '</td><td class="num">' + fmt(e.seconds, 1) + ' s</td><td class="num">' + fmt(e.db, 1) +
-      ' dB</td><td class="num">' + (e.hz > 0 ? "+" : e.hz < 0 ? "−" : "") + Math.abs(e.hz) + ' Hz</td><td class="num">' + (e.tone ? fmt(e.tone, 2) + " Hz" : "") + "</td><td>" + (e.marked ? "<b>Marked</b> " : "") +
-      (may ? '<button data-time="' + esc(e.time) + '" data-channel="' + esc(e.channel) + '" data-on="' + (e.marked ? "" : "1") + '">' + (e.marked ? "Take the mark away" : "Mark") + "</button>" : "") +
-      (l ? "<br><small><b>" + (l.why.length ? "Good match with " : "Same carrier only: ") + esc(l.channel) + ", " + esc(l.time) + "</b>, carrier " + l.hz + " Hz apart" + (l.why.length ? ", same " + l.why.join(" and ") : "") + "</small>" : "") + "</td></tr>"; }).join("");
+  var all = p.stations, like = all.filter(function (s) { return s.like; }).length, marked = all.filter(function (s) { return s.marked; }).length, known = all.filter(function (s) { return s.n; }).length;
+  mayStn = may;
+  $("trans").hidden = !all.length;
+  $("transsum").innerHTML = (like ? '<span class="tag">' + fmt(like) + (like === 1 ? " station" : " stations") + " like marked interference</span> " : "") + fmt(known) + (known === 1 ? " station" : " stations") + (all.length ? ", last " + when(all[0].last) : "");
+  $("transrows").innerHTML = all.map(function (s) {
+    var k = s.n || "", heard = s.calls.map(function (c) { return esc(c[0]) + " × " + fmt(c[1]); }).join(", ");
+    return '<tr class="stnrow" data-n="' + k + '"><td>' + icon([s.n, true], s.marked || s.like) + "</td><td>" + (s.n ? (s.call ? "<b>" + esc(s.call) + "</b>" : "") + (may ? ' <button data-call="' + k + '" data-now="' + esc(s.call || "") + '" data-heard="' + esc((s.calls[0] || [""])[0]) + '">' + (s.call ? "Change" : "Give a callsign") + "</button>" : "") : "Fits several stations") +
+      (heard ? '<br><small title="In the sound. It can be the other station, or a recording that is played">heard: ' + heard + "</small>" : "") + '</td><td class="num"><b>' + fmt(s.count) + "</b>" + (s.n && s.unsure ? "<br><small>" + fmt(s.unsure) + " not sure</small>" : "") + "</td><td>" + esc(s.last.slice(0, 16)) + "</td><td>" + esc(s.first.slice(0, 10)) + "</td><td>" + esc(s.channels.join(", ")) + "</td><td>" +
+      (s.marked ? "<b>Marked: " + fmt(s.marked) + "</b> " : "") + (s.like ? "<b>Like marked: " + fmt(s.like) + "</b> " : "") + '<button data-show="' + k + '" aria-expanded="' + (shownStn === String(k)) + '">' + (shownStn === String(k) ? "Hide" : "Show") + "</button></td></tr>" + (shownStn === String(k) ? '<tr class="stnmore"><td colspan="7"><div id="stnlist">…</div></td></tr>' : ""); }).join("");
+  if (shownStn !== null) one();
+}
+function hertz(v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + " Hz"; }
+function one() {
+  var n = shownStn;
+  get("/api/transmissions?n=" + n).then(function (p) {
+    if (n !== shownStn || !$("stnlist")) return;
+    $("stnlist").innerHTML = "<table><thead><tr><th>Time</th><th>Channel</th><th class=\"num\">Length</th><th class=\"num\">Level</th><th class=\"num\">Carrier off by</th><th class=\"num\">Tone</th><th>Callsigns heard</th><th>Interference</th></tr></thead><tbody>" + p.entries.map(function (e) {
+      var l = e.like;
+      return "<tr><td>" + esc(e.time) + "</td><td>" + esc(e.channel) + (e.id ? ' <button data-listen="' + esc(e.id) + '">' + (hearing === e.id ? "Stop" : "Listen") + "</button>" : "") + '</td><td class="num">' + fmt(e.seconds, 1) + ' s</td><td class="num">' + fmt(e.db, 1) + ' dB</td><td class="num">' + hertz(e.hz) + (e.sure ? "" : " ?") +
+        '</td><td class="num">' + (e.tone ? fmt(e.tone, 2) + " Hz" : "") + "</td><td>" + esc(e.calls.join(", ")) + "</td><td>" + (e.marked ? "<b>Marked</b> " : "") + (mayStn ? '<button data-time="' + esc(e.time) + '" data-channel="' + esc(e.channel) + '" data-on="' + (e.marked ? "" : "1") + '">' + (e.marked ? "Take the mark away" : "Mark") + "</button>" : "") +
+        (l ? "<br><small><b>" + (l.why.length ? "Good match with " : "Same carrier only: ") + esc(l.channel) + ", " + esc(l.time) + "</b>, carrier " + l.hz + " Hz apart" + (l.why.length ? ", same " + l.why.join(" and ") : "") + "</small>" : "") + "</td></tr>"; }).join("") + "</tbody></table>" +
+      (n && mayStn ? '<p><button data-forget="' + n + '">Delete this station</button></p>' : "");
+  }).catch(function () { });
 }
 $("transrows").onclick = function (e) {
-  var b = e.target.closest("button");
+  var b = e.target.closest("button"), d = b && b.dataset, url = "/api/station", body;
   if (!b) return;
+  if (d.show !== undefined) { shownStn = shownStn === d.show ? null : d.show; get("/api/transmitters").then(function (p) { trans(p, mayStn); }); return; }
+  if (d.listen) {
+    if (hearing === d.listen) { ear.pause(); hearing = null; }
+    else { $("player").pause(); hearing = d.listen; ear.src = "/api/audio?id=" + encodeURIComponent(hearing); ear.play(); }
+    $("stnlist").querySelectorAll("[data-listen]").forEach(function (x) { x.textContent = x.dataset.listen === hearing ? "Stop" : "Listen"; });
+    return;
+  }
+  if (d.call !== undefined) {
+    var c = prompt("Callsign of station " + d.call + ". Empty: none.\nA callsign in the sound can be the other station's, or a recording.", d.now || d.heard);
+    if (c === null) return;
+    body = {n: +d.call, call: c.trim() || null};
+  } else if (d.forget) {
+    if (!confirm("Delete station " + d.forget + " and the list of its transmissions? Recordings stay.")) return;
+    body = {n: +d.forget, forget: true};
+    shownStn = null;
+  } else { url = "/api/interference"; body = {time: d.time, channel: d.channel, marked: !!d.on}; }
   b.disabled = true;
-  fetch("/api/interference", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({time: b.dataset.time, channel: b.dataset.channel, marked: !!b.dataset.on})}).then(function (r) {
-    return r.json().then(function (d) { if (!r.ok) throw Error(d.error); b.textContent = "Saved"; }); }).catch(function (x) { b.disabled = false; $("transnote").textContent = x.message; });
+  fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(function (r) {
+    return r.json().then(function (x) { if (!r.ok) throw Error(x.error); return get("/api/transmitters"); }); }).then(function (p) { trans(p, mayStn); }).catch(function (x) { b.disabled = false; $("transnote").textContent = x.message; });
 };
 function wspr(p) {
   sum("wspr", p.entries);

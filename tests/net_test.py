@@ -1432,9 +1432,11 @@ def password():
     G.set_password(d, "for all the world", "guest")
     with open(os.path.join(d, "log.jsonl"), "w") as f:      # one busy channel, one quiet one from before
         for i in range(400):
-            c = ("V17", 145.2125) if i == 3 else ("RV52", 145.65)
+            c = ("V17", 145.2125) if i == 3 else ("RV54-IN", 145.075) if i == 5 else ("RV52", 145.65)
             f.write(json.dumps({"id": "t%d_%s" % (i, c[0]), "time": time.strftime("%Y-%m-%d") + " 00:%02d:%02d" % (i // 60, i % 60), "channel": c[0], "mhz": c[1],
                                 "place": "", "seconds": 1, "db": -30, "file": "t%d.wav" % i, "wave": [], "ctcss": [77.0], "dtmf": ["159"], "dcs": ["023"], "carrier": 120}) + "\n")
+    with open(os.path.join(d, "t5.wav"), "wb") as f:
+        f.write(b"RIFF" + bytes(60))
     with open(os.path.join(d, "digital.jsonl"), "w") as f:
         for m in ("DMR", "DTMF 159"):
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "channel": "V17", "mhz": 145.2125, "mode": m}) + "\n")
@@ -1477,8 +1479,8 @@ def password():
             check("via " + via, b'"local": false' in ask("/api/status", cookie=cookie, via=via)[1] and ask("/api/start?gain=99", "POST", cookie=cookie, via=via)[0] == 403)
         a = ask("/api/log", cookie=cookie)
         b, v = json.loads(a[1]), json.loads(ask("/api/log?channel=RV52", cookie=cookie)[1])
-        check("groups", [(g["name"], g["found"]) for g in b["groups"]] == [("RV52", 399), ("V17", 1)] and len(b["entries"]) == 51 and b["entries"][-1]["id"] == "t3_V17" and b["found"] == 400)
-        check("one channel", len(v["entries"]) == 300 and v["entries"][0]["id"] == "t399_RV52" and v["found"] == 399)
+        check("groups", [(g["name"], g["found"]) for g in b["groups"]] == [("RV52", 398), ("RV54-IN", 1), ("V17", 1)] and len(b["entries"]) == 52 and b["entries"][-1]["id"] == "t3_V17" and b["found"] == 400)
+        check("one channel", len(v["entries"]) == 300 and v["entries"][0]["id"] == "t399_RV52" and v["found"] == 398)
         check("unchanged", ask("/api/log", cookie=cookie, If_None_Match=a[3])[:2] == (304, b""))
         z = ask("/api/status", cookie=cookie, Accept_Encoding="gzip")
         check("zipped", json.loads(gzip.decompress(z[1]))["state"] == "off")
@@ -1498,13 +1500,20 @@ def password():
         shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
         check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
         shown = [{k for e in json.loads(ask("/api/log", **k)[1])["entries"] for k in e} & {"ctcss", "dtmf", "dcs", "carrier"} for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
+        for e, k in ((True, dict(cookie=cookie)), (False, dict(port=out, cookie=guest))):       # the inputs of repeaters
+            check("inputs", e == any(c["name"] == "RV54-IN" for c in json.loads(ask("/api/status", **k)[1])["channels"]) == any(x["channel"] == "RV54-IN" for x in json.loads(ask("/api/log", **k)[1])["entries"])
+                  == (ask("/api/audio?id=t5_RV54-IN", **k)[0] == 200))
         check("recordings for guests", shown == [{"ctcss", "dtmf", "dcs", "carrier"}, {"ctcss"}])
         check("satellite reports", [ask("/api/oscar", "POST", b, **k)[0] for b, k in (('{"id":"x","send":true}', dict(port=out, cookie=guest)), ('{"id":"x","send":true}', dict(cookie=cookie, via="100.64.0.9")),
                                     ('{"id":"x","send":true}', {}), ('{"id":"x","send":true}', dict(cookie=cookie)), ('{"id":"x","send":1}', dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
               and json.loads(ask("/api/oscar", port=out, cookie=guest)[1]) == {"on": False, "entries": []})
         j = '{"time":"x","channel":"V17","marked":true}'
         check("interference", [ask("/api/interference", "POST", b, **k)[0] for b, k in ((j, dict(port=out, cookie=guest)), (j, dict(cookie=cookie, via="100.64.0.9")), (j, {}), (j, dict(cookie=cookie)), ("{}", dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
-              and [len(json.loads(ask("/api/transmitters", **k)[1])["entries"]) for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [1, 0])
+              and [len(json.loads(ask("/api/transmitters", **k)[1])["stations"]) for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [1, 0]
+              and [ask("/api/transmissions?n=1", **k)[0] for k in (dict(cookie=cookie), dict(port=out, cookie=guest), {})] == [200, 404, 401])
+        j = '{"n":1,"call":"EI0TST"}'
+        check("callsign of a station", [ask("/api/station", "POST", b, **k)[0] for b, k in ((j, dict(port=out, cookie=guest)), (j, dict(cookie=cookie, via="100.64.0.9")), (j, {}), (j, dict(cookie=cookie)), ('{"n":7,"call":null}', dict(cookie=cookie)), ('{"n":true,"call":null}', dict(cookie=cookie)))] == [403, 403, 401, 200, 409, 400]
+              and json.loads(ask("/api/transmitters", cookie=cookie)[1])["stations"][0]["call"] == "EI0TST")
         check("guest at home", ask("/api/status", cookie=guest)[0] == 401 and ask("/login", "POST", "password=for+all+the+world")[0] == 403)
         until, sign = cookie[8:].split(".")
         for c in ("monitor=%d.%s" % (int(until) + 1, sign), "monitor=1." + sign, "monitor=" + until, "monitor=.", "monitor=x." + sign, cookie[:-1]):
@@ -1582,7 +1591,7 @@ def expiry():
         with lg.lock, open(lg.path) as f:
             left = f.read().split("\n")[:-1]
         ok = (left == lines[1:] and [e["id"] for e in lg.entries] == ["new", "today", "bad"]
-              and sorted(os.listdir(folder)) == ["log.jsonl", "new", "note.txt", "today"] and os.path.exists(outside))
+              and sorted(os.listdir(folder)) == ["log.jsonl", "new", "note.txt", "stations.db", "today"] and os.path.exists(outside))
     print("Recordings over 10 days old deleted, the rest kept: %s" % ("OK" if ok else "WRONG"))
     return ok
 
@@ -1703,7 +1712,7 @@ def wordless():
     with tempfile.TemporaryDirectory() as d:
         w = lambda s: [[i, i + 1, x] for i, x in enumerate(s.split())]
         cases = [("a", "V17", "", 0.1, 1), ("b", "V17", "... -", 0.1, 1), ("c", "V17", "Go ahead.", 0.5, 0), ("d", "V17", "Thank you very much.", 0.4, 1),
-                 ("e", "V17", "Thank you very much.", 0.1, 0), ("f", "RV62", "Thank you, Mark.", 0.5, 0), ("g", "SSB", "", 0.5, 1), ("h", "NET", "", 0.5, 0)]
+                 ("e", "V17", "Thank you very much.", 0.1, 0), ("f", "RV62", "Thank you, Mark.", 0.5, 0), ("g", "SSB", "", 0.5, 1), ("h", "NET", "", 0.5, 0), ("i", "RV54-IN", "", 0.5, 0)]
         cases += [(c, c, s, 0.5, 0) for c in ("SSTV", "ISS-V", "SONATE", "CSS") for s in ("",)]
         with open(os.path.join(d, "log.jsonl"), "w") as f:
             for k, c, _, _, _ in cases:
@@ -2149,9 +2158,14 @@ def offset(link):
                     lg.add(*a)
         lg.finish()
         hz = {e["channel"]: e["hz"] for e in lg.prints.newest()}
+        kept = {e["channel"]: e["seconds"] for e in lg.entries}             # a tone alone, which goes elsewhere, see monitor()
+        lg.open[R.BINS.index(R.bin_of(145.05))] = {"start": 1.8e9, "blocks": [(1, array.array("h", [1500 + (i & 1) for i in range(R.AUDIO)]))] * 60, "power": 1e6}      # a bare carrier
+        lg.finish()
+        bare = [e["seconds"] for e in lg.entries][-1:]
     first = min([b for _, b in open_] or [0]) * R.BLOCK_S
     ok = {c for c, _ in open_} == {"RV48-IN", "RV52-IN", "RV56-IN", "RV60-IN"} and 0.9 < first < 1.1 and set(hz) == {c for c, _ in open_}
     ok = ok and all(abs(hz[c] - w) < 25 for c, w in (("RV48-IN", 100), ("RV52-IN", 300), ("RV56-IN", -200), ("RV60-IN", 0)))
+    ok = ok and set(kept) == set(hz) and all(0.9 < v < 1.2 for v in kept.values()) and bare == [1.5]
     print("Inputs of repeaters beside the dongle's offset: %s, from %.2f s: %s" % (", ".join("%s %+d Hz" % x for x in sorted(hz.items())) or "none", first, "OK" if ok else "WRONG"))
     return ok
 
@@ -2159,7 +2173,7 @@ def offset(link):
 def matched():
     """Which transmissions are taken for the same transmitter as a marked interference, and for the same station. A bare carrier shows how it
     settles; under speech or music that cannot be seen (real ones, 2026-12-26: RV54 111.00 Hz four times, carrier within 11 Hz, starts all different)."""
-    import json, tempfile, radiolog as R
+    import json, tempfile, calls as C, interference as I, radiolog as R
     rnd, bad = random.Random(5), []
     curve = lambda a, t, late=0: [round(a * math.exp(-max(0, k - late) / t) + rnd.gauss(0, 8)) for k in range(30)]
     talk = lambda: [round(rnd.gauss(0, 200)) for _ in range(30)]
@@ -2174,35 +2188,54 @@ def matched():
              (p("21:45:00", "S20", -70, talk(), [77.0, 600]), None, 2, False),                          # 77.0 as it should be: many have that
              (p("21:46:00", "S20", 430, talk()), [], None, False), (p("21:47:00", "RV54", 420, curve(-600, 8), [88.65, 600]), None, None, None)]
     with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "prints.jsonl"), "w") as f:       # from before there was a database
+            f.writelines(json.dumps(dict(e, time=e["time"].replace("2026-12-29", time.strftime("%Y-%m-%d")))) + "\n" for e in (a, list_[-1][0]))
         lg = R.Log(d)
-        for e, _, n, sure in list_:
-            if sure is not None:
-                e["station"] = lg.known.station(e)
-                if e["station"] != (n, sure):
-                    bad.append("station %s: %s" % (e["time"][11:], e["station"]))
-            lg.prints.put(e, time.time())
-        if any(e["like"] or e["marked"] for e in lg.transmitters()) or lg.mark("x", "V17", True) is None or lg.mark("2026-12-29 21:47:00", "RV54", True) is None:
-            bad.append("before")
-        if lg.mark(a["time"], a["channel"], True):
+        if [(s["n"], s["count"], s["channels"]) for s in lg.known.shown()] != [(1, 1, ["RV54-IN"])]:
+            bad.append("first")
+    with tempfile.TemporaryDirectory() as d:
+        k = I.Stations(d)
+        for e, _, n, sure in list_[:-1]:
+            if k.add(e) != (n, sure) or k.add(e) != (n, sure):      # twice: counted once
+                bad.append("station " + e["time"][11:])
+        if any(s["like"] or s["marked"] for s in k.shown()) or k.mark("x", "V17", True) is None or k.mark("2026-12-29 21:47:00", "RV54", True) is None or k.mark(a["time"], a["channel"], True):
             bad.append("mark")
-        lg = R.Log(d)                                       # it is in the files
-        got = {(e["time"], e["channel"]): e for e in lg.transmitters()}
-        for e, why, _, sure in list_:
-            if sure is not None and (got[e["time"], e["channel"]]["like"] or {}).get("why") != why:
-                bad.append("match " + e["time"][11:])
-        if ("2026-12-29 21:47:00", "RV54") in got or not got[a["time"], a["channel"]]["marked"] or len(lg.known.stations) != 4 or got[a["time"], a["channel"]]["station"] != [1, True]:
+        k.heard("2026-12-29 20:21:00", "V17", ["EI0TST", "GW4XYZ"]), k.heard("2026-12-29 21:40:00", "V17", ["GW4XYZ", "M0AAA"]), k.heard("2026-12-29 21:40:00", "V17", ["GW4XYZ"])
+        bad += ["name"] * ([k.name(1, "gw4-xyz"), k.name(1, "<b>") is None, k.name(99, "EI0TST") is None, k.name(2, "EI0TST"), k.name(2, None)] != [None, False, False, None, None])
+        k = I.Stations(d)                                   # it is in the file
+        got = {(e["time"], e["channel"]): e for n in (1, 2, 3, 4, None) for e in k.transmissions(n, [{"id": "a", "time": a["time"], "channel": a["channel"]}])}
+        bad += ["match " + e["time"][11:] for e, why, _, _ in list_[:-1] if (got[e["time"], e["channel"]]["like"] or {}).get("why") != why]
+        s = {s["n"]: s for s in k.shown()}
+        if (len(got), [(n, s[n]["count"], s[n]["unsure"], s[n]["marked"], s[n]["like"]) for n in (1, 2, 3, 4, None)]) != (11, [(1, 5, 1, 1, 3), (2, 2, 1, 0, 0), (3, 2, 1, 0, 0), (4, 1, 0, 0, 0), (None, 1, 1, 0, 0)]):
+            bad.append("counts %s" % s)
+        if s[1]["call"] != "GW4XYZ" or s[1]["calls"] != [["GW4XYZ", 2], ["EI0TST", 1]] or s[2]["call"] or s[1]["channels"] != ["RV52-IN", "RV54-IN", "S20", "V17"] or got[a["time"], a["channel"]]["id"] != "a":
             bad.append("list")
-        for x in ("a", "b"):                                # its recording outlives the others
+        if k.forget(1) is None or k.forget(4) or 4 in {s["n"] for s in k.shown()}:
+            bad.append("forget")
+        old = dict(b, time="2026-09-01 10:00:00", hz=3000)          # its transmissions go, it and its count stay
+        n = k.add(old)[0]
+        k.day = ""
+        k.add(dict(b, time="2026-09-01 10:01:00", hz=-3000))
+        if k.transmissions(n, []) or [s["count"] for s in k.shown() if s["n"] == n] != [1] or not k.has(a):
+            bad.append("90 days")
+        lg = R.Log(d)
+        for x in ("a", "b"):                                # the recording of the marked one outlives the others
             open(os.path.join(d, x + ".wav"), "w").close()
         lg.entries = [{"id": "a", "time": a["time"], "channel": a["channel"], "file": "a.wav"}, {"id": "b", "time": a["time"], "channel": "V17", "file": "b.wav"}]
         with open(lg.path, "w") as f:
             f.writelines(json.dumps(e) + "\n" for e in lg.entries)
         if lg.remove(lambda e: True) != 1 or [e["id"] for e in lg.entries] != ["a"] or os.listdir(d).count("a.wav") != 1:
             bad.append("kept")
-        lg.mark(a["time"], a["channel"], False)
-        if any(e["like"] or e["marked"] for e in lg.transmitters()) or R.Log(d).known.list:
+        lg.known.mark(a["time"], a["channel"], False)
+        if any(s["like"] or s["marked"] for s in lg.known.shown()):
             bad.append("taken away")
-    print("Matching of marked interference: %s" % ("WRONG: " + ", ".join(bad) if bad else "OK"))
+    # The quiet part between two words: a hum of 100 Hz with 30 Hz of deviation and some noise.
+    x = [300 + (30 * math.sin(2 * math.pi * 100 * i / 12500) + rnd.gauss(0, 3) + (900 * math.sin(i / 5.0) if not 8000 < i < 24000 else 0)) / C.HZ for i in range(32000)]
+    f = C.fingerprint([(1, [int(v) for v in x[i:i + 320]]) for i in range(0, 32000, 320)], 0)
+    top = max(range(len(f["spectrum"])), key=lambda i: f["spectrum"][i])
+    if not 19 < f["quiet"] < 24 or not C.EDGES[top] <= 8.2 < C.EDGES[top + 1] or abs(10 * math.log10(sum(10 ** (v / 10) for v in f["spectrum"][top - 1:top + 2])) - 26.5) > 1 or f["spectrum"][-1] > 10:
+        bad.append("spectrum %s" % f)
+    print("Stations and marked interference: %s" % ("WRONG: " + ", ".join(bad) if bad else "OK"))
     return not bad
 
 

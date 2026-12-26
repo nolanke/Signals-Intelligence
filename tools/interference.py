@@ -2,7 +2,7 @@
 marked as interference. A match is a reason to look closer, never a proof: two radios can be alike. It works only for a
 station received directly. On a repeater's output it is always the repeater that is measured, so those are left out.
 The sound does not count: it can be a bare carrier, noise or music. Nor does another CTCSS tone, or none: every repeater wants its own."""
-import json, os, re, threading
+import contextlib, json, os, re, sqlite3, threading, time
 
 NEAR, FAR = 60, 150         # Hz between two carriers: if nothing else speaks for it, and if something does
 TONES = [v / 10 for v in (670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148, 1188, 1230, 1273, 1318, 1365, 1413, 1462, 1514,
@@ -43,7 +43,10 @@ def tones(a, b):
 
 def apart(a, b):
     """{"hz": between the carriers, "tone": between the tones or None, "why": what else is alike}, or None if they are not alike."""
-    hz, s, (t, d) = abs(a["hz"] - b["hz"]), settling(a["start"], b["start"]), tones(a["tone"], b["tone"])
+    hz = abs(a["hz"] - b["hz"])
+    if hz > FAR:
+        return None
+    s, (t, d) = settling(a["start"], b["start"]), tones(a["tone"], b["tone"])
     if s < 0 or t < 0 or hz > (FAR if s or t else NEAR):
         return None
     return {"hz": hz, "tone": d, "why": ["tone"] * (t > 0) + ["start"] * (s > 0)}
@@ -53,70 +56,137 @@ def best(all):
     return min(all, key=lambda d: (not d["why"], d["hz"]), default=None)
 
 
-def load(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return []
-
-
-def save(path, v):
-    with open(path + ".new", "w", encoding="utf-8") as f:
-        json.dump(v, f)
-    os.replace(path + ".new", path)
-
-
-class Known:
-    """The marked ones, kept until the user takes the mark away, and the stations: numbers for the icons on the page."""
-    KEYS = ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone")
+class Stations:
+    """stations.db: every transmission heard directly, for KEEP_DAYS, and the stations they are put down to, for good. A station has a
+    number, which gives its icon on the page, and the callsign only if the user said so: what is heard in the sound can be the other
+    station's, or a recording that is played."""
+    KEEP_DAYS, KEYS = 90, ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum")
 
     def __init__(self, folder):
-        self.path, self.lock, self.seen = os.path.join(folder, "interference.json"), threading.Lock(), {}
-        self.list = [{k: e[k] for k in self.KEYS} for e in load(self.path)]
-        self.names = os.path.join(folder, "stations.json")
-        self.stations = load(self.names)                    # as a line of prints.jsonl, the first of each, and "n"
+        self.lock, self.day, self.path, self.now = threading.RLock(), "", os.path.join(folder, "stations.db"), None
+        with self.use() as db:
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS stations (n INTEGER PRIMARY KEY, first TEXT NOT NULL, last TEXT NOT NULL, count INTEGER NOT NULL, call TEXT, print TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS transmissions (id INTEGER PRIMARY KEY, time TEXT NOT NULL, channel TEXT NOT NULL, station INTEGER, sure INTEGER NOT NULL,
+                marked INTEGER NOT NULL DEFAULT 0, alike TEXT, print TEXT NOT NULL, UNIQUE (time, channel));
+            CREATE INDEX IF NOT EXISTS by_station ON transmissions (station, time);
+            CREATE TABLE IF NOT EXISTS calls (id INTEGER NOT NULL, call TEXT NOT NULL, PRIMARY KEY (id, call));""")
+        self.empty = not self.rows("SELECT 1 FROM stations LIMIT 1")
+        self.marks = self.marked()
 
-    def station(self, e):
-        """(number, sure) for a new transmission e. If only the carrier is alike it is not sure, and None if that fits two; if nothing is, it gets
-        a new number."""
+    @contextlib.contextmanager
+    def use(self):
+        """The database, open only as long as it is needed; all or nothing is written."""
         with self.lock:
-            all = [dict(d, n=s["n"]) for s in self.stations for d in [apart(s, e)] if d]
-            good = [d for d in all if d["why"]]
-            sure = bool(good or not all)
-            n = best(good)["n"] if good else max([s["n"] for s in self.stations], default=0) + 1 if not all else all[0]["n"] if len(all) == 1 else None
-            if not all:
-                self.stations = self.stations + [dict({k: e[k] for k in self.KEYS}, n=n)]
-            for s in self.stations:
-                if s["n"] == n:
-                    s["last"] = max(s.get("last", ""), e["time"])
-            save(self.names, self.stations)
-            return n, sure
+            if self.now:                                    # within another use
+                yield self.now
+                return
+            self.now = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
+            self.now.row_factory = sqlite3.Row
+            try:
+                with self.now:
+                    yield self.now
+            finally:
+                self.now.close()
+                self.now = None
+
+    def rows(self, sql, *v):
+        with self.use() as db:
+            return db.execute(sql, v).fetchall()
+
+    def marked(self):
+        return {(r["time"], r["channel"]): json.loads(r["print"]) for r in self.rows("SELECT * FROM transmissions WHERE marked")}
 
     def has(self, e):
-        return any(m["time"] == e["time"] and m["channel"] == e["channel"] for m in self.list)
+        return (e.get("time"), e.get("channel")) in self.marks
 
-    def mark(self, e, on):
-        """e: a line of prints.jsonl."""
-        with self.lock:
-            new = [m for m in self.list if (m["time"], m["channel"]) != (e["time"], e["channel"])] + ([{k: e[k] for k in self.KEYS}] if on else [])
-            save(self.path, new)
-            self.list, self.seen = new, {}
+    def like(self, p):
+        """The marked one nearest to p, as apart() with its time and channel, or None."""
+        return best([dict(d, time=m["time"], channel=m["channel"]) for k, m in self.marks.items() if k != (p["time"], p["channel"]) for d in [apart(m, p)] if d])
 
-    def like(self, e):
-        """The marked one nearest to e, as apart() with its time and channel, or None."""
-        marks, seen, key = self.list, self.seen, (e["time"], e["channel"])
-        if key not in seen:
-            seen[key] = best([dict(d, time=m["time"], channel=m["channel"]) for m in marks if (m["time"], m["channel"]) != key for d in [apart(m, e)] if d])
-        return seen[key]
+    def add(self, e):
+        """A new transmission, a line of prints.jsonl. Returns (station, sure). If only the carrier is alike it is not sure, and None if that
+        fits two; if nothing is, it is a new station."""
+        p = {k: e.get(k) for k in self.KEYS}
+        with self.use() as db:
+            old = self.rows("SELECT station, sure FROM transmissions WHERE time = ? AND channel = ?", p["time"], p["channel"])
+            if old:
+                return old[0]["station"], bool(old[0]["sure"])
+            all = [dict(d, n=r["n"]) for r in self.rows("SELECT n, print FROM stations") for d in [apart(json.loads(r["print"]), p)] if d]
+            good = [d for d in all if d["why"]]
+            n, sure = best(good)["n"] if good else all[0]["n"] if len(all) == 1 else None, bool(good or not all)
+            if not all:
+                n = db.execute("INSERT INTO stations (first, last, count, print) VALUES (?, ?, 0, ?)", (p["time"], p["time"], json.dumps(p))).lastrowid
+            if n:
+                db.execute("UPDATE stations SET count = count + 1, first = min(first, ?), last = max(last, ?) WHERE n = ?", (p["time"], p["time"], n))
+            alike = self.like(p)
+            db.execute("INSERT INTO transmissions (time, channel, station, sure, alike, print) VALUES (?, ?, ?, ?, ?, ?)",
+                            (p["time"], p["channel"], n, sure, alike and json.dumps(alike), json.dumps(p)))
+            if self.day != p["time"][:10]:                  # once a day; the counts of the stations stay
+                self.day = p["time"][:10]
+                cut = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400 * self.KEEP_DAYS))
+                db.execute("DELETE FROM transmissions WHERE time < ? AND NOT marked", (cut,))
+                db.execute("DELETE FROM calls WHERE id NOT IN (SELECT id FROM transmissions)")
+        return n, sure
 
-    def shown(self, prints, recordings, n=200):
-        """prints and recordings: newest first. The newest n heard directly, and all older ones that are marked or alike."""
-        ids, out = {(r["time"], r["channel"]): r["id"] for r in recordings}, []
-        old = [m for m in reversed(self.list) if not any((m["time"], m["channel"]) == (p["time"], p["channel"]) for p in prints)]
-        for p in [p for p in prints if direct(p["channel"])] + old:
-            marked, like = self.has(p), self.like(p)
-            if len(out) < n or marked or like:
-                out.append({"time": p["time"], "channel": p["channel"], "seconds": p["seconds"], "db": p["db"], "hz": p["hz"], "tone": p["tone"] and p["tone"][0],
-                            "station": p.get("station"), "marked": marked, "like": like, "id": ids.get((p["time"], p["channel"]))})
+    def mark(self, when, channel, on):
+        """As interference, or not. Returns what is wrong, or None."""
+        with self.use() as db:
+            if not db.execute("UPDATE transmissions SET marked = ? WHERE time = ? AND channel = ?", (on, when, channel)).rowcount:
+                return "This transmission is no longer known, or was heard through a repeater."
+            self.marks = self.marked()
+            for r in self.rows("SELECT id, print FROM transmissions"):
+                d = self.like(json.loads(r["print"]))
+                db.execute("UPDATE transmissions SET alike = ? WHERE id = ?", (d and json.dumps(d), r["id"]))
+
+    def heard(self, when, channel, calls):
+        """The callsigns in the transcript of this transmission; again after a correction."""
+        with self.use() as db:
+            for r in self.rows("SELECT id FROM transmissions WHERE time = ? AND channel = ?", when, channel):
+                db.execute("DELETE FROM calls WHERE id = ?", (r["id"],))
+                db.executemany("INSERT OR IGNORE INTO calls VALUES (?, ?)", [(r["id"], c) for c in calls])
+
+    def name(self, n, call):
+        """The callsign that the user gives a station, None: none. Returns what is wrong, or None."""
+        call = call and re.sub(r"[\s-]", "", call).upper()
+        if call and not re.fullmatch(r"(?=.*[0-9])[A-Z0-9]{3,8}(/[A-Z0-9]{1,4})?", call):
+            return "This is not a callsign."
+        with self.use() as db:
+            if not db.execute("UPDATE stations SET call = ? WHERE n = ?", (call or None, n)).rowcount:
+                return "This station is no longer known."
+
+    def forget(self, n):
+        """Deletes a station and its transmissions. Returns what is wrong, or None."""
+        with self.use() as db:
+            if self.rows("SELECT 1 FROM transmissions WHERE station = ? AND marked", n):
+                return "One of its transmissions is marked: take the mark away first."
+            if not db.execute("DELETE FROM stations WHERE n = ?", (n,)).rowcount:
+                return "This station is no longer known."
+            db.execute("DELETE FROM transmissions WHERE station = ?", (n,))
+            db.execute("DELETE FROM calls WHERE id NOT IN (SELECT id FROM transmissions)")
+
+    def shown(self):
+        """One line for each station, the one heard last first. n None: transmissions that fit several."""
+        out = {r["n"]: {"n": r["n"], "call": r["call"], "first": r["first"], "last": r["last"], "count": r["count"], "unsure": 0, "marked": 0, "like": 0, "channels": [], "calls": [],
+                        "hz": json.loads(r["print"])["hz"], "tone": (json.loads(r["print"])["tone"] or [None])[0]} for r in self.rows("SELECT * FROM stations")}
+        for r in self.rows("""SELECT station, count(*) AS count, sum(NOT sure) AS unsure, sum(marked) AS marked, min(time) AS first, max(time) AS last,
+                              sum(alike LIKE '%"why": ["%') AS alike, group_concat(DISTINCT channel) AS channels FROM transmissions GROUP BY station"""):
+            s = out.setdefault(r["station"], {"n": None, "call": None, "first": r["first"], "last": r["last"], "count": r["count"], "calls": [], "hz": None, "tone": None})
+            s.update(unsure=r["unsure"], marked=r["marked"], like=r["alike"] or 0, channels=sorted(r["channels"].split(",")))
+        for r in self.rows("SELECT station, call, count(*) AS count FROM calls JOIN transmissions USING (id) GROUP BY station, call ORDER BY count DESC, call"):
+            if len(out[r["station"]]["calls"]) < 5:
+                out[r["station"]]["calls"].append([r["call"], r["count"]])
+        return sorted(out.values(), key=lambda s: s["last"], reverse=True)
+
+    def transmissions(self, n, recordings, most=300):
+        """Of one station (None: that fit several), newest first."""
+        ids, said = {(r["time"], r["channel"]): r["id"] for r in recordings}, {}
+        rows = self.rows("SELECT * FROM transmissions WHERE station IS ? ORDER BY time DESC LIMIT ?", n, most)
+        for r in self.rows("SELECT calls.id, call FROM calls JOIN transmissions USING (id) WHERE station IS ? ORDER BY call", n):
+            said.setdefault(r["id"], []).append(r["call"])
+        out = []
+        for r in rows:
+            p = json.loads(r["print"])
+            out.append({"time": r["time"], "channel": r["channel"], "seconds": p["seconds"], "db": p["db"], "hz": p["hz"], "tone": p["tone"] and p["tone"][0], "sure": bool(r["sure"]),
+                        "marked": bool(r["marked"]), "like": r["alike"] and json.loads(r["alike"]), "calls": said.get(r["id"], []), "id": ids.get((r["time"], r["channel"]))})
         return out

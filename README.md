@@ -132,6 +132,7 @@ Only with synthetic signals so far:
 - [ ] WSPR (a recording of others on the PC: yes)
 - [ ] Digital voice recognised: DMR, C4FM, D-STAR (synthetic: yes)
 - [ ] DTMF digits, the 1750 Hz tone and DCS codes (synthetic: yes)
+- [ ] Stations told apart by the fingerprint of their transmitter
 - [ ] SSTV pictures
 - [x] Packets from a satellite, SONATE-2, on 145.825 MHz
 - [ ] Packets from the ISS

@@ -43,6 +43,7 @@ CHANNELS += [("RV52-IN", 145.05, "Input of EI2DBR Devil's Bit"), ("RV54-IN", 145
              ("RV56-IN", 145.1, "Input of EI2MLR Co. Kilkenny / EI2TKR Truskmore"), ("RV58-IN", 145.125, "Input of EI2REG Ardagh / GB3NI Belfast"),
              ("RV60-IN", 145.15, "Input of EI2MGR Mullaghanish / EI2JPG Barnesmore Gap"), ("RV48-IN", 145.0, "Input of EI2TRR Three Rock / EI2TGR Kiltimagh / GB3LY Limavady"),
              ("RV61-IN", 145.1625, "Input of EI2KPR Kippure"), ("RV62-IN", 145.175, "Input of EI2SBR Sliabh Bán / GB3WT Omagh")]
+INPUTS = {c[0] for c in CHANNELS if c[0].endswith("-IN")}           # all their sound is kept, words or not
 SSB = 0                                             # index of the one USB channel
 NET = ("NET", 144.33, "South Dublin Radio Club net, nightly 20:00 to 21:00, upper sideband")       # in place of 144.300 then: core 4 can tune one
 NET_HOURS = "19:55", "21:10"                        # local time
@@ -505,6 +506,20 @@ def uncut(blocks):
     return array.array("h", [int(max(-32767, min(32767, v * g))) for v in x]), None
 
 
+def whole(blocks):
+    """The sound of a repeater's input as it came, whatever it is: a bare carrier, noise, music. De-emphasised, without the offset and
+    the noise at the end. A bare carrier is made louder, but not to full level. As clean()."""
+    last = max(i for i, b in enumerate(blocks) if b[0])
+    x, y, mean = [], 0.0, sum(blocks[0][1]) / AUDIO
+    for _, pcm in blocks[:last + 1]:
+        for v in pcm:
+            mean += 0.002 * (v - mean)
+            y += 0.14 * (v - mean - y)
+            x.append(y)
+    g = min(8.0, 16000.0 / max(1.0, sorted(abs(v) for v in x[::7])[int(0.98 * len(x[::7]))]))
+    return array.array("h", [int(max(-32767, min(32767, v * g))) for v in x]), None
+
+
 def picture(wav, n):
     """The file of picture n, from 1, of a recording."""
     return "%s_%d.png" % (wav[:-4], n)
@@ -760,7 +775,7 @@ class Records:
                 for line in f:
                     try:
                         e = json.loads(line)
-                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k == "station" else e[k] for k in self.KEYS})
+                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum") else e[k] for k in self.KEYS})
                     except (ValueError, KeyError, TypeError):
                         pass
         except OSError:
@@ -965,7 +980,7 @@ class DigitalLog(Records):
 
 class PrintLog(Records):
     """What sets one transmitter apart from others, see calls.fingerprint(): of every FM transmission of half a second or more."""
-    NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "station")
+    NAME, KEYS = "prints.jsonl", ("time", "channel", "seconds", "db", "hz", "rms", "start", "tone", "quiet", "spectrum")
 
 
 class BeaconLog(Records):
@@ -1074,7 +1089,10 @@ class Log:
         self.qpsk = QpskLog(folder)
         self.beacon = BeaconLog(folder)
         self.digital = DigitalLog(folder)
-        self.prints, self.known = PrintLog(folder), interference.Known(folder)
+        self.prints, self.known = PrintLog(folder), interference.Stations(folder)
+        if self.known.empty:                            # the database is new
+            for p in [p for p in self.prints.newest(1000000)[::-1] if interference.direct(p["channel"])]:
+                self.known.add(p)
         self.openings = OpeningLog(folder)
         self.open, self.counts = {}, collections.Counter()
         self.work = queue.Queue()
@@ -1140,20 +1158,11 @@ class Log:
         for c in [c for c, t in self.open.items() if t["next"] < block - (self.GAP if c in PICTURES else 0) and c != SSB]:       # its gate closes that one
             self.close(c)
 
-    def transmitters(self):
-        """For the page: who was heard directly, and what looks like a marked interference."""
+    def transmissions(self, n):
+        """Of a station of stations.db, for the page."""
         with self.lock:
-            entries = self.entries[::-1]
-        return self.known.shown(self.prints.newest(1000000), entries)
-
-    def mark(self, when, channel, on):
-        """Marks a transmission as interference, or not. Returns what is wrong, or None."""
-        e = next((p for p in self.prints.newest(1000000) + self.known.list if (p["time"], p["channel"]) == (when, channel)), None)
-        if not e:
-            return "This transmission is no longer known."
-        if on and not interference.direct(channel):
-            return "Through a repeater only the repeater itself can be recognised."
-        self.known.mark(e, on)
+            entries = list(self.entries)
+        return self.known.transmissions(n, entries)
 
     def finish(self):
         for c in list(self.open):
@@ -1262,13 +1271,15 @@ class Log:
             seen = dict({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["start"])), "channel": CHANNELS[c][0], "seconds": round(len(t["blocks"]) * BLOCK_S, 1),
                                   "db": dbfs(t["power"]), "tone": t.get("measured")}, **seen)
             if interference.direct(CHANNELS[c][0]):
-                seen["station"] = self.known.station(seen)      # (number, sure)
+                self.known.add(seen)
             self.prints.put(seen, t["start"])
         if c in PICTURES:
             found = self._pictures(t["blocks"])
             pcm, why = (uncut if found or like_sstv(t["blocks"]) else lambda b: clean(steady(b)))(t["blocks"])
         else:
             pcm, why = (clean_ssb if c == SSB else clean)(t["blocks"])
+            if CHANNELS[c][0] in INPUTS and seen and (why or len(pcm) < 0.8 * AUDIO * sum(b[0] for b in t["blocks"])):       # shorter than half a second: an image of 144.950
+                pcm, why = whole(t["blocks"])
         if why:
             self.counts[why] += 1
             return
@@ -1359,16 +1370,19 @@ class Transcriber:
     def _keep(self, key, t):
         own = [x for c in CHANNELS if key.endswith("_" + c[0]) for x in mentions.CALL.findall(c[2])]    # the repeater's
         with self.lock:
-            self.done[key] = dict(t, hits=mentions.hits(t["words"], self.watch), calls=mentions.callsigns(t["words"], own, "_RV" in key))
+            self.done[key] = d = dict(t, hits=mentions.hits(t["words"], self.watch), calls=mentions.callsigns(t["words"], own, "_RV" in key))
+        m = re.fullmatch(r"(\d{4}-\d\d-\d\d)_(\d\d)(\d\d)(\d\d)\d{3}_(.+)", key)
+        if m and interference.direct(m[5]):
+            self.log.known.heard("%s %s:%s:%s" % m.group(1, 2, 3, 4), m[5], {c[0] for c in d["calls"]})
 
     def _wordless(self, key, t):
         """Deletes a recording in which no words were recognised, by the user's choice. Not where
-        pictures are sent: a picture that was missed has no words either. Nor in the net. True if it is gone."""
+        pictures are sent: a picture that was missed has no words either. Nor in the net, nor on the inputs of repeaters. True if it is gone."""
         said = "".join(c for w in t["words"] for c in w[2].lower() if c.isalnum())
         if said and not (t.get("hiss", 0) > 0.3 and INVENTED.fullmatch(said)):
             return False
         with self.log.lock:
-            if any(e["id"] == key and e["channel"] in {CHANNELS[i][0] for i in PICTURES} | {NET[0]} for e in self.log.entries):
+            if any(e["id"] == key and e["channel"] in {CHANNELS[i][0] for i in PICTURES} | {NET[0]} | INPUTS for e in self.log.entries):
                 return False
         return self._drop(key)
 

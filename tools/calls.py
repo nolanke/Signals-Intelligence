@@ -1,5 +1,7 @@
 """Calls of analogue radios on the FM channels, found by src/calls.c on core 3 of the DSP (DCS codes, DTMF digits, the
 1750 Hz tone), and what tells one transmitter from another."""
+import cmath, math
+
 BLOCK_S, HZ = 0.0256, 25000 / 131072                    # of the audio: 320 samples at 12.5 kS/s, Hz per step
 DTMF, BURST, DCS, DIGITS = 10, 17500, 32768, "0123456789ABCD*#"         # as in src/rxlink.h
 STANDARD = [int(c, 8) for c in """023 025 026 031 032 036 043 047 051 053 054 065 071 072 073 074 114 115 116 122 125 131 132 134 143 145 152
@@ -51,9 +53,40 @@ def dialled(digits):
     return [s for s in out if len(s) >= 3]
 
 
+def fft(x):
+    if len(x) == 1:
+        return x
+    a, b, n = fft(x[::2]), fft(x[1::2]), len(x)
+    b = [v * cmath.exp(-2j * math.pi * k / n) for k, v in enumerate(b)]
+    return [p + q for p, q in zip(a, b)] + [p - q for p, q in zip(a, b)]
+
+
+EDGES = sorted({round(2 * 256 ** (i / 36)) for i in range(37)})         # of the bands below, in steps of 12.2 Hz: up to 6250 Hz
+
+
+def spectrum(pcm):
+    """What a transmitter sends without modulation, hum, noise and spurs of its own: (deviation in Hz, dB of 1 Hz deviation in each band of EDGES)
+    in the quietest pieces of 82 ms, or (None, None) if it is too short. For a comparison by steady-state spectrum, as in Kennedy, Scanlon, Mullany, Buddhikot,
+    Nolan and Rondeau, "Radio Transmitter Fingerprinting: A Steady State Frequency Domain Approach", 2008. That needs a bare carrier: speech covers it."""
+    each = []
+    for p in pcm:
+        m = sum(p) / len(p)
+        each.append((m, sum(v * v for v in p) / len(p) - m * m))
+    runs = sorted((sum(v for _, v in each[i:i + 4]), i) for i in range(0, len(pcm) - 3, 4))[:8]
+    if len(runs) < 4:
+        return None, None
+    power = [0.0] * 512
+    for _, i in runs:
+        x = [v for p in pcm[i:i + 4] for v in p][:1024]
+        m = sum(x) / 1024
+        for k, v in enumerate(fft([(v - m) * HZ * (1 - math.cos(2 * math.pi * (j + 0.5) / 1024)) for j, v in enumerate(x)])[:512]):
+            power[k] += abs(v) ** 2 / (1024 * 1024 * 0.75 * len(runs))          # their sum: the mean square
+    return round((sum(v for v, _ in runs) / 4 / len(runs)) ** 0.5 * HZ), [round(10 * math.log10(sum(power[a:b]) + 1e-3), 1) for a, b in zip(EDGES, EDGES[1:])]
+
+
 def fingerprint(blocks, off):
     """Of the raw audio of one transmission, [(signal there, 320 samples)]: hz, how far its carrier is off the channel; rms, its
-    deviation; start, the frequency in the first 150 ms from hz, every 5 ms: how its oscillator settles.
+    deviation; start, the frequency in the first 150 ms from hz, every 5 ms: how its oscillator settles; quiet and spectrum, see spectrum().
     off: Hz to take away, the dongle's error. None if it is shorter than half a second."""
     pcm = [p for sig, p in blocks if sig]
     if len(pcm) < 20:
@@ -63,4 +96,5 @@ def fingerprint(blocks, off):
     mean = sum(map(sum, body)) / n
     rms = max(0, sum(v * v for p in body for v in p) / n - mean * mean) ** 0.5
     start = [v for p in pcm[:6] for v in p]
-    return {"hz": round(mean * HZ - off), "rms": round(rms * HZ), "start": [round((sum(start[i:i + 64]) / 64 - mean) * HZ) for i in range(0, len(start) - 63, 64)]}
+    quiet, bands = spectrum(body)
+    return {"quiet": quiet, "spectrum": bands, "hz": round(mean * HZ - off), "rms": round(rms * HZ), "start": [round((sum(start[i:i + 64]) / 64 - mean) * HZ) for i in range(0, len(start) - 63, 64)]}

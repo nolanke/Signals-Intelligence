@@ -337,13 +337,19 @@ No `login.json`: no password.
   putting them into groups; first see from live data what differs. The saved WAV files cannot be used, a high-pass took the carrier off. Through a repeater it is always the repeater.
 - Interference, by the user's choice (2026-12-26): recognise a transmitter that was marked before, by its fingerprint. The inputs of the repeaters in the
   south and of Three Rock, Kippure and Sliabh Bán are channels (`RV48-IN` to `RV62-IN`), for on an output it is always the repeater that is measured. 145.050 is the dongle's centre: `centre()` in `monitor.c` takes its
-  offset away, a slow mean. Section "Transmitters heard directly" (`GET /api/transmitters`, not for guests): the user marks one there (`POST /api/interference`, as for texts), in
-  `interference.json` until the mark is taken away; its recording then outlives the 10 days. `tools/interference.py` compares. A good match: carrier within 150 Hz and
+  offset away, a slow mean. Section "Stations heard directly" (`GET /api/transmitters`, not for guests): the user marks one there (`POST /api/interference`, as for texts), in
+  the database until the mark is taken away; its recording then outlives the 10 days. `tools/interference.py` compares. A good match: carrier within 150 Hz and
   either the same way of settling, seen only on a bare carrier, or the same CTCSS tone equally far off its standard. "Same carrier only", within 60 Hz, says little: several of our repeaters
   are that close. Measured live, 2026-12-26: RV54 four times within 11 Hz, tone 111.00 to 111.01 (110.9), starts all different under speech; no good match among 123 pairs of different
   repeaters. Another tone or none does not count, for each repeater wants its own. The fingerprint is
-  of any FM transmission, before the sound is judged. If two send at once it is of a mixture. Each transmitter gets a number (`stations.json`) and with it a picture on the page
-  (`icon()`), by the user's choice; faint with "?" if only the carrier fits. A match is no proof; never show it to guests.
+  of any FM transmission, before the sound is judged. If two send at once it is of a mixture. Each transmitter gets a number and with it a picture on the page (`icon()`), by the user's choice.
+- Stations, by the user's choice (2026-12-26: weeks of history, a count for each station): `stations.db` in the recordings folder, SQLite, class `Stations`. Transmissions heard directly are kept 90 days,
+  stations and their counts for good. One line for each station on the page, its transmissions on a click (`GET /api/transmissions?n=`). `POST /api/station` gives it a callsign or deletes it, as for texts. Callsigns
+  in the transcripts are counted for each station (`heard()`), but only the user names a station: they can be the other station's, or in a recording that is played.
+  "Not sure": only the carrier is alike; if it fits two stations it goes to none. Nothing of this for guests, and the database never into the repo.
+- Spectrum of the quietest pieces of a transmission (`calls.spectrum()`, 24 Hz and up in 33 bands), kept with each fingerprint since 2026-12-26 but not yet used: for a comparison by steady state, k-NN, as in the user's
+  own paper of 2008 (cited there). It needs a bare carrier. First try it on transmissions known to be of one station, `quiet` (Hz of deviation) small. A match is no proof; never show it to guests.
+  Nothing about a particular case of interference belongs into this file or a commit: the repository is public.
 - CTCSS: `src/tone.c` on core 3 finds the low tone under the voice of the FM channels, by the user's choice (2026-12-26); core 0
   sends it the audio of every open one (`tn_send()`). 1250 S/s, the 50 standard tones every 0.5 s over the last 1.024 s; two looks in a
   row must agree, so 1.6 s are needed. At least 100 Hz of deviation, steady, and within 0.5% + 0.3 Hz: 150 Hz of
@@ -370,6 +376,7 @@ No `login.json`: no password.
   real FM voice. Recordings under 6 s get a hint (`HINT`) with made-up callsigns: tried on
   real ones 2026-12-24, short calls came out right, but longer ones lost sentences, and
   noise stayed empty. Callsigns are often wrong. Without the install there is no text.
+- On the inputs of repeaters (`INPUTS`) all sound of half a second or more is kept for 10 days, words or not, by the user's choice (2026-12-26): to know a station by ear, "Listen" in the list of stations. Guests neither see nor hear the inputs, until the user says so.
 - Recordings without words, by the user's choice (2026-12-25): when Whisper finds none, the recording is deleted (`_wordless()`),
   so it shows as "Transcribing" until then. The same if it only has a phrase Whisper invents for noise (`INVENTED`: "Thank you very much") and
   is mostly noise (`hiss()` in `transcribe.py`). Noise alone is no reason: EI3LI, a real call, is as noisy. If transcribing fails, or Whisper is not
@@ -615,7 +622,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [ ] Digital voice of a real station
 - [x] DTMF, 1750 Hz and DCS on core 3 of the board, 2026-12-26: synthetic, same as the PC; 5.1% of core 3 with three channels, 6 to 7% with four
 - [ ] DTMF, 1750 Hz or DCS of a real station, live
-- [ ] Stations told apart by their fingerprints
+- [ ] Stations told apart by their fingerprints, and by the spectrum of a bare carrier
 - [ ] A station heard on the input of a repeater
 - [ ] An opening noticed live
 - [x] A CTCSS tone of a real station, live, 2026-12-26: RV52 67.0 Hz at 09:33, RV59 110.9 Hz at 09:58
