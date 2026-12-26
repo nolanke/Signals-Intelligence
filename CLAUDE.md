@@ -40,7 +40,7 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
   `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings and those without words, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
-  the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), when 2 m counts as open, DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, and
+  the beacon GB3NGI in noise, its JT65 message, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), when 2 m counts as open, DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
 - `py -3.13 build.py sstv` - `build/sstv_rx.exe`, the picture decoder for this PC. Needs a C++ compiler (made from
   `CC`; Zig's works). Without it, or after `clean`, sound is recorded but no pictures; net-test builds it too
@@ -101,6 +101,7 @@ compiler is missing, say so; do not report that build as passing.
 - `tools/oscarwatch.py` - reports satellites heard to OscarWatch
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
 - `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
+- `tools/jt65.py` - its JT65 message
 - `tools/weak.py` - weak carriers on the repeater inputs
 - `tools/aircraft.py` - aircraft that reflect GB3NGI
 - `tools/isspass.py` - pass times of the ISS and SONATE-2; `tools/mentions.py` - watch list and email
@@ -181,7 +182,7 @@ No `login.json`: no password.
   strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
 - `GET /api/export?from=&to=&channel=&note=[&count=1]` - ZIP for evidence or reports
   (`tools/export.py`): report, WAV files, tables, SHA-256 sums. Not for guests
-- `GET /api/beacon` - GB3NGI every 2 minutes of the last 24 hours, newest first: heard, dB in 500 Hz, Hz off
+- `GET /api/beacon` - GB3NGI every 2 minutes of the last 24 hours, newest first: heard, dB in 500 Hz, Hz off; `jt65`: its message, null: not decoded (not for guests)
 - `GET /api/pictures` - newest 100 SSTV pictures; `GET /api/picture?id=&n=` - one as PNG
 - `GET /api/iss` - ISS passes of 10 degrees or more in the next 24 hours; `sonate`: those of SONATE-2
 - `GET /api/audio?id=` - the WAV file, with byte ranges
@@ -247,6 +248,9 @@ No `login.json`: no password.
   -22 dB (40 of 40; none in 2000 cycles of noise); steady carriers and other timetables are not taken for it. It is GPS-locked, so `hz` shows how far
   off the dongle is: -48 to -40 Hz on 2026-12-25, changing with temperature. `BeaconLog.offset()`, the middle of the last hour, is taken off
   the frequencies of FT8 (also for PSK Reporter), CW and SSB, by the user's choice. FM needs none. `beacon.jsonl`, 10 days. GB3WGI (144.487, same step) was not heard that day.
+- JT65B of GB3NGI, by the user's choice (2026-12-26): `tools/jt65.py`, on the PC, from the same slice, once a cycle in which the beacon is heard. Written from K1JT's description
+  (QEX 2005), not from WSJT-X. Reed-Solomon (63, 12) with erasures; a message counts only when 26 of the 63 symbols are as received. All 20 cycles recorded that day gave
+  "GB3NGI IO65VB", -11 to -18 dB in 2500 Hz. Only at the beacon's frequency: not a decoder for stations. Kept in `beacon.jsonl` as `jt65`: text, snr, dt, hz, same.
 - A recording with pictures keeps its sound uncut and gets no transcript. PNG files lie beside the WAV
   (`<id>_1.png`), go with it after 10 days, and are in the export. Guests see them too.
 - The DSP sends all of the USB audio; `SsbGate` in `radiolog.py` opens when
@@ -653,6 +657,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [ ] Aircraft scatter compared with a known flight
 - [x] GB3NGI found in both cycles of a real recording, by the PC program, 2026-12-25: -10 dB
 - [x] The same live, through the board, 2026-12-25 07:40: -7 dB
+- [x] JT65B of GB3NGI decoded, 2026-12-26: 20 of 20 cycles recorded that day, by the PC program
 - [ ] A real SSTV picture, from 144.500 or a satellite
 - [ ] CW on 144.050 decoded off the air
 - [x] SSB tuning on core 4 of the board, 2026-12-24: synthetic voice at -1000, -370, 0, +640

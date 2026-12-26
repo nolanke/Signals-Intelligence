@@ -1,7 +1,7 @@
 """Tests for the Ethernet service. Called by build.py net-test (PC build of the
 DSP code, fed with Ethernet frames made here) and net-board (the real board).
 The down-converter is checked against a separate Python model."""
-import array, cmath, math, operator, os, random, struct, subprocess, sys, time
+import array, cmath, functools, math, operator, os, random, struct, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
 import build as B, dsplink as L
@@ -1437,6 +1437,8 @@ def password():
                                 "place": "", "seconds": 1, "db": -30, "file": "t%d.wav" % i, "wave": [], "ctcss": [77.0], "dtmf": ["159"], "dcs": ["023"], "carrier": 120}) + "\n")
     with open(os.path.join(d, "t5.wav"), "wb") as f:
         f.write(b"RIFF" + bytes(60))
+    with open(os.path.join(d, "beacon.jsonl"), "w") as f:
+        f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "db": -5.0, "hz": -45.0, "heard": True, "jt65": {"text": "x"}}) + "\n")
     with open(os.path.join(d, "digital.jsonl"), "w") as f:
         for m in ("DMR", "DTMF 159"):
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "channel": "V17", "mhz": 145.2125, "mode": m}) + "\n")
@@ -1498,6 +1500,7 @@ def password():
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
         check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening", "aircraft")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"], ["entries"]])
         shown = [[e["mode"] for e in json.loads(ask("/api/digital", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
+        check("JT65 not for guests", [["jt65" in e for e in json.loads(ask("/api/beacon", **k)[1])["entries"]] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [[True], [False]])
         check("carriers not for guests", [json.loads(ask("/api/carriers", **k)[1])["on"] for k in (dict(cookie=cookie), dict(port=out, cookie=guest))] == [True, False])
         check("digits not for guests", shown == [["DTMF 159", "DMR"], ["DMR"]])
         shown = [{k for e in json.loads(ask("/api/log", **k)[1])["entries"] for k in e} & {"ctcss", "dtmf", "dcs", "carrier"} for k in (dict(cookie=cookie), dict(port=out, cookie=guest))]
@@ -1839,6 +1842,52 @@ def pictures():
         ok &= not lg.pictures() and not lg.counts["errors"]
     print("SSTV pictures, export, deleting, voice and noise: %s" % ("OK" if ok else "WRONG"))
     return ok
+
+
+def jt65b():
+    """JT65B: the tones of a message against those received off the air from GB3NGI, 2026-12-26 14:04, and a message packed here from the description;
+    then a decode in noise at -20 dB, and none from noise alone."""
+    import beacon as B, jt65 as J
+    rnd, bad = random.Random(6), []
+
+    def packed(s):
+        """13 characters to 12 symbols, from "The JT65 Communications Protocol": 5, 5 and 3 characters in base 42, the last three in 15 bits and a bit of each other."""
+        v = [functools.reduce(lambda n, c: 42 * n + "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ +-./?".index(c), p, 0) for p in (s.ljust(13)[:5], s.ljust(13)[5:10], s.ljust(13)[10:])]
+        n = (2 * v[0] + (v[2] >> 15 & 1)) << 44 | (2 * v[1] + (v[2] >> 16)) << 16 | 0x8000 | v[2] & 0x7FFF
+        return [n >> 6 * i & 63 for i in range(11, -1, -1)]
+    air = [30, 15, 37, 10, 61, 1, 43, 9, 56, 53, 59, 16, 9, 3, 19, 25, 54, 33, 44, 4, 19, 61, 15, 36, 8, 20, 42, 43, 37, 59, 61, 7, 9, 59, 12, 16, 12, 54, 56, 16, 43, 18, 60, 18, 15, 50, 30, 39,
+           18, 53, 12, 18, 16, 17, 17, 30, 40, 36, 18, 1, 38, 25, 31]
+    m = packed("GB3NGI IO65VB")
+    if [t - 2 for t in J.tones(m) if t] != air or J.text(m) != "GB3NGI IO65VB":
+        bad.append("not as received")
+    # 28 bits for each callsign, 16 for the locator: K1ABC W9XYZ EN37 of the WSJT-X manual, worked out by hand from the description
+    alnum = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ "
+
+    def call(c):
+        c = (c if c[2].isdigit() else " " + c).ljust(6)
+        n = alnum.index(c[0])
+        for x, base, off in zip(c[1:], (36, 10, 27, 27, 27), (0, 0, 10, 10, 10)):
+            n = n * base + alnum.index(x) - off
+        return n
+    square = lambda s: ((180 - ((ord(s[0]) - 65) * 20 + int(s[2]) * 2 - 180)) // 2 - 1) * 180 + (ord(s[1]) - 65) * 10 + int(s[3])
+    for loc, g in (("EN37", square("EN37")), ("IO53", square("IO53")), ("RRR", 180 * 180 + 63), ("-15", 180 * 180 + 16)):
+        v = call("K1ABC") << 44 | call("W9XYZ") << 16 | g
+        v = J.text([v >> 6 * i & 63 for i in range(11, -1, -1)])
+        if v != "K1ABC W9XYZ " + loc:
+            bad.append("K1ABC W9XYZ %s: %s" % (loc, v))
+    n, got = int(50 * B.RATE), []
+    for db in (-20, None):
+        x, a, ph, send = [], math.sqrt(9800 * 2500 / B.RATE * 10 ** ((db or 0) / 10)) if db else 0, 0.0, J.tones(packed("TEST DE EI0T"))
+        for k in range(n):
+            i = int((k / B.RATE - 1.3) // J.SYMBOL)
+            on = 0 <= i < 126
+            ph += 2 * math.pi * (-270.2 + (send[i] * J.TONE if on else 0)) / B.RATE
+            x.append(complex(rnd.gauss(0, 70), rnd.gauss(0, 70)) + (a * cmath.exp(1j * ph) if on else 0))
+        got.append(J.decode(x, -269.5, B.RATE))
+    if not got[0] or got[0]["text"] != "TEST DE EI0T" or abs(got[0]["snr"] + 20) > 2 or abs(got[0]["dt"] - 0.3) > 0.1 or abs(got[0]["hz"] + 270.2) > 1 or got[1]:
+        bad.append("in noise: %s" % got)
+    print("JT65: %s: %s" % (got[0], "WRONG: " + "; ".join(bad) if bad else "OK"))
+    return not bad
 
 
 def scatter():

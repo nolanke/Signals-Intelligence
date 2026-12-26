@@ -10,7 +10,7 @@ import argparse, array, collections, json, math, os, queue, re, shutil, struct
 import subprocess, sys, threading, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aircraft, aprsis, beacon, calls, dsplink as L, interference, mentions, oscarwatch, packetmap, sstv, weak, wspr, wsprnet
+import aircraft, aprsis, beacon, calls, dsplink as L, interference, jt65, mentions, oscarwatch, packetmap, sstv, weak, wspr, wsprnet
 import pskreporter as P
 import training
 from isspass import place
@@ -793,7 +793,7 @@ class Records:
                 for line in f:
                     try:
                         e = json.loads(line)
-                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum", "key") else e[k] for k in self.KEYS})
+                        self.list.append({k: e.get(k, APRS[1]) if k == "mhz" else e.get(k) if k in ("quiet", "spectrum", "key", "jt65") else e[k] for k in self.KEYS})
                     except (ValueError, KeyError, TypeError):
                         pass
         except OSError:
@@ -1068,7 +1068,7 @@ class AircraftLog(Records):
 
 class BeaconLog(Records):
     """GB3NGI, one entry every 2 minutes, heard or not. hz: how far off the dongle is, at least mostly."""
-    NAME, KEYS = "beacon.jsonl", ("time", "db", "hz", "heard")
+    NAME, KEYS = "beacon.jsonl", ("time", "db", "hz", "heard", "jt65")
     CYCLE = int(beacon.CYCLE * beacon.RATE)
 
     def __init__(self, folder=FOLDER):
@@ -1092,7 +1092,7 @@ class BeaconLog(Records):
         m = beacon.measure(x[:self.CYCLE], lambda: time.sleep(0.01))
         if m:
             at = cycle * beacon.CYCLE
-            self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)), "db": m[0], "hz": m[1], "heard": m[2]}, at)
+            self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)), "db": m[0], "hz": m[1], "heard": m[2], "jt65": jt65.decode(x, m[1] + beacon.TONE, beacon.RATE, lambda: time.sleep(0.01)) if m[2] else None}, at)
             if m[2]:
                 self.aircraft.look(x[:self.CYCLE], m[1], at, lambda: time.sleep(0.01))
 

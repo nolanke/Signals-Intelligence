@@ -650,6 +650,7 @@ def net_test():
     ok &= T.pictures()
     ok &= T.beacons()
     ok &= T.scatter()
+    ok &= T.jt65b()
     ok &= T.ident()
     ok &= T.active()
     ok &= T.slot_clock()

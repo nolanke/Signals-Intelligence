@@ -648,9 +648,11 @@ function beacon(p) {
   var e = p.entries, h = e.filter(function (x) { return x.heard; }), n = e[0], now = Date.now();
   $("gb3ngisum").textContent = !n ? "nothing yet" : n.heard ? "heard " + n.time.slice(11, 16) + ", " + fmt(n.db) + " dB" : h.length ? "not heard now, last " + h[0].time.slice(11, 16) : "not heard in 24 hours";
   var top = h.reduce(function (a, x) { return x.db > a.db ? x : a; }, h[0]);
+  var jt = e.filter(function (x) { return x.jt65; });
   $("beaconnote").textContent = "On Slieve Anorra, Co. Antrim, IO65VB. Measured every 2 minutes, in dB against the noise in 500 Hz: it can be found down to about −22 dB, far below what can be heard. " +
     (h.length ? "Heard in " + fmt(100 * h.length / e.length) + "% of the last 24 hours' measurements, strongest " + fmt(top.db) + " dB at " + top.time.slice(11, 16) + "." : "") +
-    (p.offset ? " Its frequency is exact, so it shows that the dongle reads " + fmt(Math.abs(p.offset)) + " Hz too " + (p.offset < 0 ? "low" : "high") + "; FT8, CW and SSB frequencies are corrected by that." : "");
+    (p.offset ? " Its frequency is exact, so it shows that the dongle reads " + fmt(Math.abs(p.offset)) + " Hz too " + (p.offset < 0 ? "low" : "high") + "; FT8, CW and SSB frequencies are corrected by that." : "") +
+    (jt.length ? " Its JT65 message was decoded " + fmt(jt.length) + (jt.length === 1 ? " time" : " times") + " in 24 hours, last at " + jt[0].time.slice(11, 16) + ": \u201c" + jt[0].jt65.text + "\u201d, " + fmt(jt[0].jt65.snr) + " dB in 2500 Hz, " + jt[0].jt65.same + " of 63 symbols right." : "");
   var w = Math.max(300, $("beacon").clientWidth || 900), L = 34, B = 145, y = function (d) { return B - (Math.max(-26, Math.min(20, d)) + 26) / 46 * (B - 8); }, s = {}, i;
   e.forEach(function (x) { var k = Math.floor((now - new Date(x.time.replace(" ", "T"))) / 600000); if (k < 144) { s[k] = s[k] || {n: 0, db: []}; s[k].n++; if (x.heard) s[k].db.push(x.db); } });
   var g = (w - L) / 144, out = [-20, -10, 0, 10, 20].map(function (d) { return '<line x1="' + L + '" x2="' + w + '" y1="' + y(d) + '" y2="' + y(d) + '"/><text x="' + (L - 6) + '" y="' + (y(d) + 4) + '" text-anchor="end">' + String(d).replace("-", "−") + '</text>'; }).join("");
