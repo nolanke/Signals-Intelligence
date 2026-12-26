@@ -327,7 +327,7 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/carriers":                     # weak ones on the inputs of repeaters; not for guests
             self.send(200, {"on": not self.public, "entries": [] if self.public else log.weak.shown(log.known)})
         elif u.path == "/api/aircraft":                     # reflections of GB3NGI
-            self.send(200, {"entries": [{k: v for k, v in e.items() if not (self.public and k == "km")} for e in log.beacon.aircraft.shown()]})     # km says where this station is
+            self.send(200, {"entries": log.beacon.aircraft.shown()})
         elif u.path == "/api/qpsk":                         # newest first
             self.send(200, {"entries": log.qpsk.newest(200), "report": log.qpsk.reporter.state()})
         elif u.path == "/api/oscar":                        # reports to OscarWatch; not for guests

@@ -321,7 +321,7 @@ No `login.json`: no password.
   under the carrier, -0.15 to -0.35 Hz/s. `aircraft.jsonl`, 10 days, a line for each time seen, `n` the aircraft. Section "Aircraft scatter" (`GET /api/aircraft`); guests see it, by the user's choice.
 - Flights, by the user's choice (2026-12-26): `tools/adsb.py` asks an ADS-B receiver (dump1090 and the like) every 5 s and works out the Doppler shift of GB3NGI by way of each aircraft. The one within
   4 Hz and 0.2 Hz/s together gets its name, unless another fits less than that much worse. At other moments than the right one a flight fits 4% of the time. On only with `"adsb"` (url; lat and lon,
-  else those of `"aprsis"`) in `station.json`. The receiver's clock may be wrong, its difference is measured. The position must be right: 4 km off was 10 Hz off. Guests do not get `km`, for it says where the station is.
+  else those of `"aprsis"`) in `station.json`. The receiver's clock may be wrong, its difference is measured. The position must be right: 4 km off was 10 Hz off. Guests see flight, height and distance, by the user's choice.
 - Meteor pings, by the user's choice (2026-12-26): `tools/meteor.py`, on the PC, from the slice of GB3NGI, plain carrier only, 38 s of every 2 minutes. A second carrier 18 to 80 Hz beside it, 12 times
   the noise in 0.24 s, or the beacon itself 6 times stronger than in the 1.5 s before and after; shorter than 1.5 s. Noise alone, simulated: about one in two weeks. Left out: moments when the whole slice is
   1.5 times louder (bursts of 0.3 to 0.7 s, many an hour here), fading, aircraft. None in 18 cycles recorded that day. `meteors.jsonl`, 10 days. Only the beacon's path: not a count of all meteors.
@@ -665,6 +665,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
   through the whole chain
 - [x] SSTV: synthetic pictures in 36 modes, on the PC, 2026-12-25
 - [x] Aircraft scatter from GB3NGI, live, 2026-12-26, in slices recorded that day, and noted by the monitor itself at 15:43
+- [x] A flight named live, 2026-12-26: two sightings within 1.5 Hz and 0.01 Hz/s
 - [x] Aircraft scatter compared with real flights, 2026-12-26, by ADS-B: one airliner in four parts of the carrier, 16:25 to 16:27, each within 1.3 Hz and 0.11 Hz/s of what its position and speed give
 - [x] GB3NGI found in both cycles of a real recording, by the PC program, 2026-12-25: -10 dB
 - [x] The same live, through the board, 2026-12-25 07:40: -7 dB
