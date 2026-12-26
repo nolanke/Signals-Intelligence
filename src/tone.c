@@ -1,8 +1,10 @@
 /* CTCSS: finds the steady low tone (67 to 254.1 Hz) under the voice on the FM channels, on
    core 3 beside CW. In: the audio of every open channel, 12.5 kS/s, from core 0. It is taken
    down to 1250 S/s; every half second the last 1.024 s are compared with the 50 standard tones.
-   A tone counts when two such looks in a row agree, so 1.6 s of a transmission are needed. Portable C89. */
+   A tone counts when two such looks in a row agree, so 1.6 s of a transmission are needed. The same audio
+   goes to digital.c, which says whether it is digital voice. Portable C89. */
 #include <math.h>
+#include "digital.h"
 #include "kernels.h"
 #include "platform.h"
 #include "rxlink.h"
@@ -34,6 +36,7 @@ typedef struct {
     int n, last, told;                  /* samples; tone of the look before and the one reported, or -1 */
     int16_t old[TAPS - DOWN];
     int16_t x[ROOM];
+    dv_rx_t dv;
 } tn_rx_t;
 static tn_rx_t t_rx[NRX];
 static int16_t t_fir[TAPS], t_hann[LOOK], t_sin[1024];
@@ -55,6 +58,7 @@ void tn_init(void)
         sum += h[i];
     }
     for (i = 0; i < TAPS; i++) t_fir[i] = (int16_t)floor(32768.0 * h[i] / sum + 0.5);
+    dv_setup();
     t_next = 0;
     t_stat.blocks = t_stat.lost = t_stat.busy = t_stat.messages = 0;
     share_push(&g_tn_stat, &t_stat, SHARE_WORDS(tn_stat_t), 0);
@@ -124,17 +128,22 @@ static int look(const int16_t *x, uint32_t *chz, uint32_t *dev)
     return best;
 }
 
+static void tell(tn_rx_t *r, tn_msg_t *o, uint32_t what)
+{
+    o->seq = ++t_stat.messages;
+    o->block = r->next - 1;
+    o->ch = r->ch;
+    o->tone = what;
+    share_push(&g_tn_out[(o->seq - 1) % TN_OUT], o, SHARE_WORDS(tn_msg_t), 0);
+}
+
 static void judge(tn_rx_t *r)
 {
     static tn_msg_t o;
     int k = look(r->x, &o.chz, &o.dev);
     if (k >= 0 && k == r->last && k != r->told) {
         r->told = k;
-        o.seq = ++t_stat.messages;
-        o.block = r->next - 1;
-        o.ch = r->ch;
-        o.tone = k_tone[k];
-        share_push(&g_tn_out[(o.seq - 1) % TN_OUT], &o, SHARE_WORDS(tn_msg_t), 0);
+        tell(r, &o, k_tone[k]);
     }
     r->last = k;
     r->n -= HALF;
@@ -153,6 +162,7 @@ static tn_rx_t *find(uint32_t ch, uint32_t block)
         r->n = 0;
         r->last = r->told = -1;
         for (i = 0; i < TAPS - DOWN; i++) r->old[i] = 0;
+        dv_start(&r->dv);
     }
     return r;
 }
@@ -160,6 +170,7 @@ static tn_rx_t *find(uint32_t ch, uint32_t block)
 static void take(tn_rx_t *r, const int16_t *pcm)
 {
     static int16_t all[TAPS - DOWN + TN_PCM];
+    static tn_msg_t o;
     int k, j;
     if (r->n + TN_PCM / DOWN > ROOM) judge(r);
     for (k = 0; k < TAPS - DOWN; k++) all[k] = r->old[k];
@@ -172,6 +183,9 @@ static void take(tn_rx_t *r, const int16_t *pcm)
     }
     for (k = 0; k < TAPS - DOWN; k++) r->old[k] = all[TN_PCM + k];
     r->next++;
+    k = dv_take(&r->dv, pcm, &o.dev);
+    o.chz = 0;
+    if (k != DV_NONE) tell(r, &o, (uint32_t)k);
 }
 
 int tn_poll(void)

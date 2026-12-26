@@ -1452,7 +1452,7 @@ def password():
         check("may correct", [b'"edit": true' in ask("/api/status", **k)[1] for k in (dict(cookie=cookie), dict(cookie=cookie, via="192.168.0.7"), dict(port=out, cookie=guest))] == [True, False, False])
         check("text here", [ask("/api/text", "POST", b, cookie=cookie)[0] for b in ('{"id":"../x","text":"y"}', "[]", "", '{"id":1,"text":"y"}')] == [409, 400, 400, 400])
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
-        check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr",)] == [["entries", "furthest", "report"]])
+        check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital")] == [["entries", "furthest", "report"], ["entries"]])
         check("satellite reports", [ask("/api/oscar", "POST", b, **k)[0] for b, k in (('{"id":"x","send":true}', dict(port=out, cookie=guest)), ('{"id":"x","send":true}', dict(cookie=cookie, via="100.64.0.9")),
                                     ('{"id":"x","send":true}', {}), ('{"id":"x","send":true}', dict(cookie=cookie)), ('{"id":"x","send":1}', dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
               and json.loads(ask("/api/oscar", port=out, cookie=guest)[1]) == {"on": False, "entries": []})
@@ -1971,6 +1971,57 @@ def tones(link):
     busy = r.core3b["busy"] - was["busy"]
     if busy:
         print("Core 3 busy with it: %.1f%%, four channels open" % (busy * 1024 / (3 * 6.25e6)))
+    return ok
+
+
+def digital(link):
+    """Digital voice on core 3: C4FM, both kinds of DMR and D-STAR, made of random symbols between the sync patterns of
+    ETSI TS 102 361-1, Yaesu and JARL, are told apart, once each. That a voice is none, tones() shows. Each goes into the list."""
+    import tempfile, radiolog as R
+    rnd, level = random.Random(21), {"01": 3, "00": 1, "10": -1, "11": -3}
+    if "digital" not in _mon:
+        some = lambda n: [rnd.choice((-3, -1, 1, 3)) for _ in range(n)]
+        two = lambda n: [rnd.choice((-1, 1)) for _ in range(n)]
+        sync = lambda h: [level[format(int(h, 16), "0%db" % (4 * len(h)))[i:i + 2]] for i in range(0, 4 * len(h), 2)]
+        slot = lambda h: some(60) + sync(h) + some(60)
+        gap = [0] * 144
+
+        def wave(s, hz):                                # pulses of the transmitter's root raised cosine filter, 12.5 kS/s
+            def pulse(t, b=0.2):
+                x = 4 * b * t
+                d = math.pi * t * (1 - x * x)
+                return 1 - b + 4 * b / math.pi if abs(t) < 1e-9 else (math.sin(math.pi * t * (1 - b)) + x * math.cos(math.pi * t * (1 + b))) / (d or 1e-9)
+            tab = [pulse(k / 125.0) for k in range(-750, 751)]          # 48 / 125 symbols a sample
+            out = []
+            for i in range(17500):
+                p = i * 48
+                q = p // 125
+                out.append(hz / 2500.0 * sum(s[k] * tab[p - 125 * k + 750] for k in range(max(0, q - 5), min(len(s), q + 6))))
+            return out
+        dstar = [1, -1] * 40 + two(560) + [1 if c == "1" else -1 for c in "101010101011010001101000"] + two(20 * 96 + 72) + [1 if c == "1" else -1 for c in "101010101011010001101000"] + two(4100)
+        _mon["digital"] = fm_channels([(145.75, 14, wave(sum((sync("D471C9634D") + some(460) for _ in range(15)), []), 900)),
+                                       (145.6, 10, wave(sum((slot("755FD7DF75F7") + some(144) for _ in range(25)), []), 648)),
+                                       (145.5, 10, wave(sum((slot("D5D7F77FD757") + gap for _ in range(25)), []), 648)),
+                                       (145.2875, 12, wave(dstar, 1200))], 1.4) + fm_channels([], 0.8)
+    r, u, got, want = R.Radio(link), _mon["digital"], {}, {"RV60": ["C4FM (Fusion)"], "RV48": ["DMR, repeater"], "S20": ["DMR"], "V23": ["D-STAR"]}
+    r.open()
+    was = dict(r.core3b)
+    with tempfile.TemporaryDirectory() as d:
+        lg = R.Log(d)
+        for i in range(0, len(u), R.CHUNK):
+            r.data(u[i:i + R.CHUNK])
+            if r.seq % 200 == 0:
+                r._drain(r.WINDOW)
+                r.fetch_audio()
+                for t in r.tones():
+                    lg.ctcss(*t[:3])
+        for e in R.Log(d).digital.newest():
+            got.setdefault(e["channel"], []).append(e["mode"])
+        lg.finish()
+    lost, busy = r.core3b["lost"] - was["lost"], r.core3b["busy"] - was["busy"]
+    ok = got == want and not lost
+    print("Digital voice: %s; %d blocks lost%s: %s" % (", ".join("%s %s" % (c, " and ".join(m)) for c, m in sorted(got.items())) or "none", lost,
+                                                      "; core 3 busy %.1f%%, four channels open" % (busy * 1024 / (1.4 * 6.25e6)) if busy else "", "OK" if ok else "WRONG"))
     return ok
 
 

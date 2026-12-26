@@ -57,6 +57,7 @@ def build(log, start, end, channel="", note="", places=None, now=None):
     h = lambda v: html.escape(str(v))
     data = [("FT8", "ft8.csv", log.ft8, ("from", "to", "grid", "snr", "hz", "text")), ("MSK144", "msk144.csv", log.msk, ("from", "to", "grid", "snr", "hz", "text")), ("WSPR", "wspr.csv", log.wspr, ("from", "grid", "dbm", "snr", "hz", "drift")), ("CW", "cw.csv", log.cw, ("mhz", "wpm", "snr", "seconds", "text")),
             ("APRS and ISS packets", "packets.csv", log.packets, ("mhz", "from", "path", "info")),
+            ("Digital voice", "digital.csv", log.digital, ("channel", "mhz", "mode")),
             ("Packets on 144.950 MHz", "packets-144950.csv", log.qpsk, ("from", "to", "kind", "info"))]
     fd, path = tempfile.mkstemp(suffix=".zip", prefix="export-")
     try:

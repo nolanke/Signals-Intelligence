@@ -130,6 +130,7 @@ Only with synthetic signals so far:
 - [ ] CTCSS tones of FM signals
 - [ ] MSK144 (recordings of others: yes)
 - [ ] WSPR (a recording of others on the PC: yes)
+- [ ] Digital voice recognised: DMR, C4FM, D-STAR (synthetic: yes)
 - [ ] SSTV pictures
 - [x] Packets from a satellite, SONATE-2, on 145.825 MHz
 - [ ] Packets from the ISS
@@ -152,6 +153,7 @@ The MSK144 decoder (`src/mk144.c`) follows WSJT-X (GPL v3), Copyright (C) 2001-2
 Franke, K9AN, and others, and `tests/msk144` is cut from its samples. So does the WSPR decoder (`src/wspr.c`,
 `tools/wspr.py`), Copyright (C) 2001-2018 by Joe Taylor, K1JT, and Steven Franke, K9AN; its sequential decoder is after
 Phil Karn, KA9Q (`fano.c`, 1994), and the hash of callsigns by Bob Jenkins.
+The sync patterns of digital voice (`src/digital.c`) are from MMDVMHost (GPL v2 or later) by Jonathan Naylor, G4KLX.
 
 Two libraries in `third_party` keep their own licences, in their folders: `ft8_lib`
 (MIT; the two FT8 recordings in `tests/ft8` are from it too) and `mmsstv` (LGPL v3 or later).

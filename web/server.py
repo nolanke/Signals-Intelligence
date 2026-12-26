@@ -312,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"entries": log.msk.newest(200), "furthest": log.msk.furthest(), "report": bool(log.msk.reporter.station)})
         elif u.path == "/api/wspr":                         # newest first
             self.send(200, {"entries": log.wspr.newest(200), "furthest": log.wspr.furthest(), "report": log.wspr.net.state()})
+        elif u.path == "/api/digital":                      # newest first
+            self.send(200, {"entries": log.digital.newest(200)})
         elif u.path == "/api/cw":                           # newest first
             self.send(200, {"entries": log.cw.newest(200)})
         elif u.path == "/api/beacon":                       # GB3NGI, newest first, 24 hours

@@ -86,7 +86,7 @@ typedef struct {
 typedef struct { uint32_t ch, block, seq, pcm[TN_PCM / 2], sum; } tn_block_t;   /* as mon_audio_t, with seq in place of the power */
 typedef struct {
     uint32_t seq, block;                /* block in which it was sure */
-    uint32_t ch, tone;                  /* channel index; standard tone, 1/10 Hz */
+    uint32_t ch, tone;                  /* channel index; standard tone, 1/10 Hz, or up to 4: digital voice, see digital.h */
     uint32_t chz, dev;                  /* as measured, 1/100 Hz; deviation, Hz */
     uint32_t sum;
 } tn_msg_t;

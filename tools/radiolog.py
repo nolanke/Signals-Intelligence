@@ -67,6 +67,7 @@ FT8 = ("FT8", 144.174, "FT8, decoded on DSP core 2")
 CW = ("CW", 144.05, "CW calling, Morse decoded on DSP core 3")
 MSK = ("MSK144", 144.36, "MSK144 by meteor scatter, decoded on DSP core 3")
 WSPR = ("WSPR", 144.4905, "WSPR, weak signals over 2 minutes, decoded on DSP core 5")
+DIGITAL = {1: "DMR, repeater", 2: "DMR", 3: "C4FM (Fusion)", 4: "D-STAR"}      # as in src/digital.h
 FT_RATE, FT_LONG = 25000, 3000000                   # samples per second and in 2 minutes, as in src/rxlink.h
 ISS = ("ISS", 145.825, "APRS from the International Space Station and SONATE-2 during passes, with Doppler")
 QPSK = ("PACKET", 144.95, "3600 bit/s packet (QPSK, IL2P), decoded on DSP core 5")
@@ -263,7 +264,8 @@ class Radio(L.Client):
         return out
 
     def tones(self, first=False):
-        """New CTCSS tones from core 3 as (block, channel, standard tone in Hz, as measured, deviation in Hz)."""
+        """New CTCSS tones from core 3 as (block, channel, standard tone in Hz, as measured, deviation in Hz).
+        Up to 0.4 Hz it is no tone but digital voice: DIGITAL, in tenths."""
         out = []
         for d in self._records(16, ("blocks", "lost", "busy", "messages"), self.core3b, 20, 8, first):
             block, ch, tone, chz, dev = struct.unpack_from("<5I", d)
@@ -942,6 +944,15 @@ KINDS = {"C": "Connect", "D": "Disconnect", "UA": "Accepted", "DM": "Not connect
          "RR": "Received", "RNR": "Busy", "REJ": "Repeat", "SREJ": "Repeat one"}
 
 
+class DigitalLog(Records):
+    """Digital voice heard on the FM channels: which mode, not who. The recordings themselves are noise and not kept."""
+    NAME, KEYS = "digital.jsonl", ("time", "channel", "mhz", "mode")
+
+    def add(self, c, mode, now=None):
+        now = now or time.time()
+        self.put({"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "channel": CHANNELS[c][0], "mhz": CHANNELS[c][1], "mode": DIGITAL[mode]}, now)
+
+
 class BeaconLog(Records):
     """GB3NGI, one entry every 2 minutes, heard or not. hz: how far off the dongle is, at least mostly."""
     NAME, KEYS = "beacon.jsonl", ("time", "db", "hz", "heard")
@@ -1042,6 +1053,7 @@ class Log:
         self.cw = CwLog(folder)
         self.qpsk = QpskLog(folder)
         self.beacon = BeaconLog(folder)
+        self.digital = DigitalLog(folder)
         self.open, self.counts = {}, collections.Counter()
         self.work = queue.Queue()
         threading.Thread(target=self._worker, daemon=True).start()
@@ -1078,7 +1090,9 @@ class Log:
         t["power"] = max(t["power"], power)
 
     def ctcss(self, block, c, hz):
-        """A CTCSS tone (tone.c) goes with the recording that has this block."""
+        """A CTCSS tone (tone.c) goes with the recording that has this block; digital voice into its own list."""
+        if hz < 1:
+            return self.digital.add(c, round(hz * 10))
         t = self.open.get(c)
         if c != SSB and t and t["next"] - len(t["blocks"]) <= block <= t["next"] + 8 and hz not in t.setdefault("ctcss", []):
             t["ctcss"].append(hz)

@@ -143,6 +143,11 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
     <div class="scroll tall"><table class="act ft8"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Locator</th><th class="num">Strength</th>
       <th class="num">Tone</th><th class="num">Late by</th><th>Message</th></tr></thead><tbody id="ft8rows"></tbody></table></div></div>
   </section>
+  <section id="digital">
+    <h2 class="grp"><button data-fold="digital" aria-expanded="false" aria-controls="digitalbox"><i></i>Digital voice <span class="sum" id="digitalsum"></span></button></h2>
+    <div class="fold" id="digitalbox" hidden><p class="note" style="margin:0 0 10px">DMR, Fusion and D-STAR on the FM channels: which mode, not who. The sound is not kept.</p>
+    <div class="scroll tall"><table class="act cw"><thead><tr><th>Time</th><th>Channel</th><th class="num">MHz</th><th>Mode</th></tr></thead><tbody id="digitalrows"></tbody></table></div></div>
+  </section>
   <section id="wspr">
     <h2 class="grp"><button data-fold="wspr" aria-expanded="false" aria-controls="wsprbox"><i></i>WSPR on 144.4905 MHz <span class="sum" id="wsprsum"></span></button></h2>
     <div class="fold" id="wsprbox" hidden><p class="note" id="wsprnote" style="margin:0 0 10px"></p>
@@ -505,6 +510,13 @@ $("oscarrows").onclick = function (e) {
   fetch("/api/oscar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: b.dataset.id, send: send})}).then(function (r) {
     return r.json().then(function (d) { if (!r.ok) throw Error(d.error); b.parentNode.textContent = send ? "being sent" : "discarded"; }); }).catch(function (x) { b.disabled = false; $("oscarnote").textContent = x.message; });
 };
+function digital(p) {
+  sum("digital", p.entries);
+  latest("digital", p.entries);
+  $("digitalrows").innerHTML = p.entries.map(function (e) {
+    return '<tr><td>' + esc(e.time) + '</td><td><b>' + esc(e.channel) + '</b></td><td class="num">' + fmt(e.mhz, 4) + '</td><td>' + esc(e.mode) + '</td></tr>'; }).join("") ||
+    '<tr><td colspan="4"><small>No digital voice heard yet.</small></td></tr>';
+}
 function wspr(p) {
   sum("wspr", p.entries);
   latest("wspr", p.entries);
@@ -589,7 +601,7 @@ function latest(k, list) {                                  /* who was heard las
   if (who) $(k + "sum").textContent += " · most recent " + who.from;
 }
 /* A small bar for each DSP core: how much of its time is used. */
-var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW, CTCSS tones and MSK144", "SSB, tuned by itself", "3600 baud packets and WSPR"];
+var CORES = ["channels, squelch and FM", "APRS and ISS packets", "FT8", "CW, CTCSS tones, digital voice and MSK144", "SSB, tuned by itself", "3600 baud packets and WSPR"];
 function cores(s, c) {                                      /* c: load of the PC, null: not known yet, false: not told */
   var v = [s.load].concat(s.loads || []), t = s.load === undefined ? [] : CORES.map(function (d, i) {
     return "Core " + i + ", " + d + ": " + (v[i] === undefined ? "idle" : v[i] < 1 ? "under 1%" : fmt(v[i]) + "%"); });
@@ -633,7 +645,7 @@ function play(id, at) {
 function poll() {
   clearTimeout(timer);
   var t = turn;
-  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar"), get("/api/wspr")]).then(function (x) {
+  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar"), get("/api/wspr"), get("/api/digital")]).then(function (x) {
     if (t !== turn) return;
     var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
     missed = 0;
@@ -653,7 +665,7 @@ function poll() {
     var data = x[2].data.map(function (d) { return {name: d[0], mhz: d[1], place: d[2], last: (lists[d[0]].entries[0] || {}).time, today: lists[d[0]].entries.filter(function (e) { return e.time.slice(0, 10) === today; }).length}; });
     data.forEach(function (d) { if (d.name === "ISS") d.note = nextPass(x[6]); });
     channels(r.channels, data);
-    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); msk(x[10]); wspr(x[12]); oscar(x[11], r.edit);
+    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); msk(x[10]); wspr(x[12]); digital(x[13]); oscar(x[11], r.edit);
     $("title").textContent = "Recordings" + (want ? " on " + want : ""); $("all").hidden = !want;
     var m = x[1].mentions, ml = x[1].mail;
     $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);

@@ -40,7 +40,7 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
   `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings and those without words, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
-  the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), ISS passes, the watch list and callsigns, and
+  the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
 - `py -3.13 build.py sstv` - `build/sstv_rx.exe`, the picture decoder for this PC. Needs a C++ compiler (made from
   `CC`; Zig's works). Without it, or after `clean`, sound is recorded but no pictures; net-test builds it too
@@ -88,7 +88,7 @@ compiler is missing, say so; do not report that build as passing.
   (3072-tap polyphase filter, 192-point FFT with C64x+ intrinsics), squelch, FM,
   12.5 kS/s audio. Runs on core 0. The intrinsics and the plain C must give the
   same audio hash on PC and board
-- `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/tone.c`, `src/mkrx.c`, `src/mk144.c`, `src/cwrx_main.c` - core 3;
+- `src/ft8.c`, `src/ft8fine.c`, `src/ft8_main.c` - core 2; `src/cwrx.c`, `src/tone.c`, `src/digital.c`, `src/mkrx.c`, `src/mk144.c`, `src/cwrx_main.c` - core 3;
   `src/ssb.c`, `src/ssb_main.c` - core 4; `src/qpsk.c`, `src/wspr.c`, `src/wsprx.c`, `src/qpsk_main.c` - core 5.
   `src/share.c` - records between cores; `src/rxlink.[ch]` - what passes between core 0
   and these four, at fixed addresses (`link/c6472.cmd`, `link/c6472_rx.cmd`, core 3: `link/c6472_core3.cmd`, core 5: `link/c6472_core5.cmd`). `src/ftcalls.h` - callsigns behind the hashes of FT8 and MSK144
@@ -170,7 +170,7 @@ No `login.json`: no password.
 - `GET /api/packets` - APRS packets: newest 100 from satellites, newest 20 of each station on 144.800, and `stations` with their counts
   (one that beacons all day had pushed the first satellite packets off the list, 2026-12-25); `/api/ft8`, `/api/cw` - newest 200;
   `furthest`: the most distant FT8 station of the 10 days, km between locator squares
-- `GET /api/wspr` - newest 200, `furthest`, `report`: state of the reports to WSPRnet
+- `GET /api/wspr` - newest 200, `furthest`, `report`: state of the reports to WSPRnet; `GET /api/digital` - digital voice heard, newest 200
 - `GET /api/qpsk` - newest 200 packets of 144.950; `report`: state of the packet map reports
 - `GET /api/waterfall` - which step was active in each 10 minutes of the last 24 hours, how
   strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
@@ -314,6 +314,11 @@ No `login.json`: no password.
   `wspr.jsonl`, 10 days, dongle's error taken off. Guests see the list, and `tools/wsprnet.py` reports the
   stations to WSPRnet, one request each, by the user's choice (2026-12-26). On only with `"wsprnet": true` in `station.json`; what cannot be sent for 6 hours is dropped.
   Regular stations are in Britain (checked in WSPRnet's database, 2026-12-26).
+- Digital voice: `src/digital.c` on core 3 says whether an open FM channel carries DMR (from a repeater or not), C4FM (Fusion) or D-STAR, by the user's
+  choice (2026-12-26), to see which decoder is worth writing: such a recording is noise and is deleted. It gets the audio that goes to CTCSS and looks for the
+  sync patterns (from MMDVMHost, GPL v2 or later); two a whole number of frames apart are needed. Reported as a "tone" of 1 to 4. `digital.jsonl`, 10 days; guests see it.
+  PC trial, C/N in 12.5 kHz: DMR and C4FM all found at 5 dB, mostly within 0.4 s, D-STAR at 7 dB within 2.3 s; none false in 176 minutes of our recordings and 59 of noise.
+  Neither callsigns nor speech. Speech would need the AMBE+2 codec. Only our FM channels: 144.6125 and 144.825 MHz are not among them.
 - CTCSS: `src/tone.c` on core 3 finds the low tone under the voice of the FM channels, by the user's choice (2026-12-26); core 0
   sends it the audio of every open one (`tn_send()`). 1250 S/s, the 50 standard tones every 0.5 s over the last 1.024 s; two looks in a
   row must agree, so 1.6 s are needed. At least 100 Hz of deviation, steady, and within 0.5% + 0.3 Hz: 150 Hz of
@@ -385,7 +390,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 | 0 | net | Filter bank, FM, squelch, Ethernet | 36 + 8 | 8 | 523 | 8 | 5.1 | 64% | 169 of 260 cycles per sample |
 | 1 | net, the same | 1200 baud: APRS, ISS, identification on 144.950 | - | - | - | - | 5.1 | 2.5% | 2.7% |
 | 2 | ft8 | FT8 | 29 + 12 | 15 | 430, and 363 of shared RAM | 16 | 81 | 3-8% | 2.3 and 3.3 s of each 15 s, full band |
-| 3 | cwrx | CW, CTCSS and MSK144 | 47 + 19 | 4 | 421 | 16 | 56 | 13%, searching noise | CW 2.4%, four FM channels 0.3%, MSK144 8.1 to 9.2% |
+| 3 | cwrx | CW, CTCSS, digital voice and MSK144 | 51 + 19 | 4 | 426 | 16 | 46 | 13%, searching noise | CW 2.4%, CTCSS and digital voice on four FM channels 4.3%, MSK144 8.1 to 9.2% |
 | 4 | ssb | SSB tuning | 15 + 10 | 9 | 531 | 16 | 3 | 9% | 9.2% |
 | 5 | qpsk | 3600 baud packet and WSPR | 33 + 18 | 3 | 416, and 265 of shared RAM | 16 | 78 | 40%, searching noise | Packets 10.4% on clean signals, WSPR 4.6% with three stations |
 
@@ -581,6 +586,8 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [x] WSPR on core 5 of the board, 2026-12-26: three synthetic stations down to -26 dB, same as the PC
 - [ ] WSPR on 144.4905 decoded off the air
 - [ ] A WSPR station reported to WSPRnet (tested only against a server of our own)
+- [x] Digital voice recognised on core 3 of the board, 2026-12-26: DMR from a repeater and not, C4FM and D-STAR, synthetic, same as the PC
+- [ ] Digital voice of a real station
 - [ ] A CTCSS tone of a real station, live
 - [ ] A watch list email received
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one
