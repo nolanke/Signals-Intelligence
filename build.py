@@ -638,7 +638,7 @@ def net_test():
     ok &= T.ident()
     ok &= T.active()
     ok &= T.slot_clock()
-    ok &= T.wspr_text() and T.wspr_net()
+    ok &= T.wspr_text() and T.wspr_net() and T.openings()
     ok &= T.iss_passes()
     ok &= T.irts()
     ok &= T.password()

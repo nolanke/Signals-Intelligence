@@ -833,24 +833,24 @@ class Ft8Log(Records):
         self.put(dict({k: m[k] for k in self.KEYS[1:]}, time=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at))), at)
         self.reporter.add(m["from"], m["grid"], FT8[1] * 1e6 + m["hz"], m["snr"], at)
 
+    def km(self, grid):
+        """Great circle from our own locator, between the middles of the two squares; None if one is not known."""
+        try:
+            a, b = ([math.radians(v) for v in place(g)] for g in (self.reporter.station["locator"], grid))
+        except (TypeError, KeyError, ValueError):
+            return None
+        h = math.sin((b[0] - a[0]) / 2) ** 2 + math.cos(a[0]) * math.cos(b[0]) * math.sin((b[1] - a[1]) / 2) ** 2
+        return round(2 * 6371 * math.asin(min(1.0, math.sqrt(h))))
+
     def furthest(self):
         """The station heard with a locator furthest away, None if there is none or our own
-        locator is not known. km: great circle between the middles of the two squares."""
+        locator is not known."""
         best = None
         with self.lock:
             grids = {(e["from"], e["grid"]): e["time"] for e in self.list if e["grid"]}
-        try:
-            here = [math.radians(v) for v in place(self.reporter.station["locator"])]
-        except (TypeError, KeyError, ValueError):
-            return None
         for (call, grid), when in grids.items():
-            try:
-                lat, lon = (math.radians(v) for v in place(grid))
-            except ValueError:
-                continue
-            h = math.sin((lat - here[0]) / 2) ** 2 + math.cos(lat) * math.cos(here[0]) * math.sin((lon - here[1]) / 2) ** 2
-            km = round(2 * 6371 * math.asin(min(1.0, math.sqrt(h))))
-            if not best or km > best["km"]:
+            km = self.km(grid)
+            if km is not None and (not best or km > best["km"]):
                 best = {"call": call, "grid": grid, "km": km, "time": when}
         return best
 
@@ -996,6 +996,11 @@ class BeaconLog(Records):
         return [e for e in self.newest(720) if e["time"] >= cut]
 
 
+class OpeningLog(Records):
+    """When 2 m was open, see opening.py."""
+    NAME, KEYS = "openings.jsonl", ("time", "why")
+
+
 class SlotClock:
     """UTC of the first sample the DSP got. Samples reach the PC in bursts and late,
     never early, so the smallest delay of the last 10 to 20 s is the right one."""
@@ -1054,6 +1059,7 @@ class Log:
         self.qpsk = QpskLog(folder)
         self.beacon = BeaconLog(folder)
         self.digital = DigitalLog(folder)
+        self.openings = OpeningLog(folder)
         self.open, self.counts = {}, collections.Counter()
         self.work = queue.Queue()
         threading.Thread(target=self._worker, daemon=True).start()

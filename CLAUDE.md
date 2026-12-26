@@ -40,7 +40,7 @@ board. Do not take addresses, switch settings, linker files or tools from them.
   lower sideband), SSB tuning at five known offsets, 3600 baud packets made by
   `tests/il2p_model.py`, reports for the packet map (none is sent), the waterfall, the export, deleting old recordings and those without words, a lost byte in the dongle's stream,
   FT8 recordings against WSJT-X's own list, PSK Reporter packets (none is sent),
-  the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, and
+  the beacon GB3NGI in noise, SSTV pictures (Doppler, a fade, no header, voice and noise), the held squelch, CW of known text, strength and speed, three synthetic WSPR stations and what WSPR messages say, reports for WSPRnet (none is sent), when 2 m counts as open, DMR, C4FM and D-STAR told apart, ISS passes, the watch list and callsigns, and
   the passwords (a server of its own on ports 8479 and 8480). Takes 2 to 4 minutes
 - `py -3.13 build.py sstv` - `build/sstv_rx.exe`, the picture decoder for this PC. Needs a C++ compiler (made from
   `CC`; Zig's works). Without it, or after `clean`, sound is recorded but no pictures; net-test builds it too
@@ -96,6 +96,7 @@ compiler is missing, say so; do not report that build as passing.
   specification's three examples exactly
 - `tools/aprsis.py` - passes APRS packets heard on to APRS-IS (aprs.fi)
 - `tools/wspr.py` - what the 50 bits of a WSPR message say; `tools/wsprnet.py` - reports the stations to WSPRnet
+- `tools/opening.py` - is 2 m open?
 - `tools/oscarwatch.py` - reports satellites heard to OscarWatch
 - `tools/packetmap.py` - reads AX.25 and NET/ROM frames, and reports them to the OARC map
 - `tools/beacon.py` - is the beacon GB3NGI heard, and how strong
@@ -171,6 +172,7 @@ No `login.json`: no password.
   (one that beacons all day had pushed the first satellite packets off the list, 2026-12-25); `/api/ft8`, `/api/cw` - newest 200;
   `furthest`: the most distant FT8 station of the 10 days, km between locator squares
 - `GET /api/wspr` - newest 200, `furthest`, `report`: state of the reports to WSPRnet; `GET /api/digital` - digital voice heard, newest 200
+- `GET /api/opening` - `now`: why 2 m counts as open at the moment; `entries`: the last 20 openings
 - `GET /api/qpsk` - newest 200 packets of 144.950; `report`: state of the packet map reports
 - `GET /api/waterfall` - which step was active in each 10 minutes of the last 24 hours, how
   strong (dB) and how long (s); `measured` 0: only the recordings are known (`water.json`)
@@ -319,6 +321,9 @@ No `login.json`: no password.
   sync patterns (from MMDVMHost, GPL v2 or later); two a whole number of frames apart are needed. Reported as a "tone" of 1 to 4. `digital.jsonl`, 10 days; guests see it.
   PC trial, C/N in 12.5 kHz: DMR and C4FM all found at 5 dB, mostly within 0.4 s, D-STAR at 7 dB within 2.3 s; none false in 176 minutes of our recordings and 59 of noise.
   Neither callsigns nor speech. Speech would need the AMBE+2 codec. Only our FM channels: 144.6125 and 144.825 MHz are not among them.
+- Openings: `tools/opening.py` looks every minute, by the user's choice (2026-12-26): FT8 (two messages) or WSPR from 500 to 3500 km in the last hour, or the beacon
+  GB3NGI 8 dB stronger than the middle of all its measurements (at least 12 hours of them). A single FT8 message can be a meteor or an aircraft: F6DBI, 639 km, 2026-12-26, was
+  probably one. A line on the page, for guests too, and one email for each opening (`Mail.note()`), after 3 quiet hours the next; an email that waits over 3 hours is dropped. `openings.jsonl`.
 - CTCSS: `src/tone.c` on core 3 finds the low tone under the voice of the FM channels, by the user's choice (2026-12-26); core 0
   sends it the audio of every open one (`tn_send()`). 1250 S/s, the 50 standard tones every 0.5 s over the last 1.024 s; two looks in a
   row must agree, so 1.6 s are needed. At least 100 Hz of deviation, steady, and within 0.5% + 0.3 Hz: 150 Hz of
@@ -588,6 +593,7 @@ The first 17.5 KB of core 0, 24 KB of cores 2 and 4, and 44 KB of cores 3 and 5 
 - [ ] A WSPR station reported to WSPRnet (tested only against a server of our own)
 - [x] Digital voice recognised on core 3 of the board, 2026-12-26: DMR from a repeater and not, C4FM and D-STAR, synthetic, same as the PC
 - [ ] Digital voice of a real station
+- [ ] An opening noticed live
 - [ ] A CTCSS tone of a real station, live
 - [ ] A watch list email received
 - [x] CW on core 3 of the board, 2026-12-24: synthetic stations, same as the PC, and one

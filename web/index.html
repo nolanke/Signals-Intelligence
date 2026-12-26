@@ -72,7 +72,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
 .wave { display: inline-block; vertical-align: middle; width: 330px; height: 40px; margin-left: 8px; cursor: pointer; color: var(--level); }
 .wave svg { width: 100%; height: 100%; display: block; } .wave .rest { opacity: .38; }
 .pass { white-space: nowrap; } .pass.now { color: var(--good); }
-.note { color: var(--ink-2); font-size: 13px; margin: 10px 0 0; overflow-wrap: anywhere; }
+.note { color: var(--ink-2); font-size: 13px; margin: 10px 0 0; overflow-wrap: anywhere; } .open2m { color: var(--good); font-weight: 600; }
 @media (max-width: 700px) {
   .wide { display: none; }
   header, main { padding-left: 12px; padding-right: 12px; } section { padding: 12px; }
@@ -106,6 +106,7 @@ h2.grp button { font-size: 16px; font-weight: 600; padding: 2px 4px; } h2.grp .s
 </header>
 <main>
   <div class="kpis" id="kpis"></div>
+  <p class="note" id="open2m" hidden></p>
   <section>
     <div class="bar"><h2>Band</h2><span class="key"><i style="background:var(--level)"></i>Recorded or decoded</span>
       <span class="key"><i style="background:var(--axis)"></i>Not recorded</span><span class="key"><i style="background:var(--good)"></i>Signal now</span></div>
@@ -510,6 +511,12 @@ $("oscarrows").onclick = function (e) {
   fetch("/api/oscar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: b.dataset.id, send: send})}).then(function (r) {
     return r.json().then(function (d) { if (!r.ok) throw Error(d.error); b.parentNode.textContent = send ? "being sent" : "discarded"; }); }).catch(function (x) { b.disabled = false; $("oscarnote").textContent = x.message; });
 };
+function opening(p) {
+  var last = p.entries[0];
+  $("open2m").hidden = !p.now.length && !last;
+  $("open2m").className = "note" + (p.now.length ? " open2m" : "");
+  $("open2m").textContent = p.now.length ? "2 m is open: " + p.now.join("; ") + "." : last ? "2 m was last open on " + last.time.slice(0, 16) + ": " + last.why.join("; ") + "." : "";
+}
 function digital(p) {
   sum("digital", p.entries);
   latest("digital", p.entries);
@@ -645,7 +652,7 @@ function play(id, at) {
 function poll() {
   clearTimeout(timer);
   var t = turn;
-  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar"), get("/api/wspr"), get("/api/digital")]).then(function (x) {
+  Promise.all([get("/api/status"), get("/api/log?channel=" + encodeURIComponent(want) + "&day=" + day + (only ? "&mention=1" : "")), get("/api/activity"), get("/api/packets"), get("/api/ft8"), get("/api/cw"), get("/api/iss"), get("/api/qpsk"), get("/api/pictures"), get("/api/beacon"), get("/api/msk"), get("/api/oscar"), get("/api/wspr"), get("/api/digital"), get("/api/opening")]).then(function (x) {
     if (t !== turn) return;
     var r = x[0], log = x[1].entries, s = r.stats, c = r.counts;
     missed = 0;
@@ -665,7 +672,7 @@ function poll() {
     var data = x[2].data.map(function (d) { return {name: d[0], mhz: d[1], place: d[2], last: (lists[d[0]].entries[0] || {}).time, today: lists[d[0]].entries.filter(function (e) { return e.time.slice(0, 10) === today; }).length}; });
     data.forEach(function (d) { if (d.name === "ISS") d.note = nextPass(x[6]); });
     channels(r.channels, data);
-    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); msk(x[10]); wspr(x[12]); digital(x[13]); oscar(x[11], r.edit);
+    getWater(); activity(x[2]); band(x[2], r.channels.concat(data)); packets(x[3]); passes(x[6]); ft8(x[4], s); cw(x[5]); qpsk(x[7]); pics(x[8]); beacon(x[9]); msk(x[10]); wspr(x[12]); digital(x[13]); opening(x[14]); oscar(x[11], r.edit);
     $("title").textContent = "Recordings" + (want ? " on " + want : ""); $("all").hidden = !want;
     var m = x[1].mentions, ml = x[1].mail;
     $("only").hidden = !m && !only; $("only").setAttribute("aria-pressed", only); $("only").title = "Recordings that mention " + ml.what.join(", "); $("only").textContent = only ? "Show all recordings" : "Watch list: " + fmt(m);

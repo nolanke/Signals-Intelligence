@@ -738,6 +738,43 @@ def wspr_net():
     return ok
 
 
+def openings():
+    """2 m is open when far stations or a strong beacon say so, not for one meteor or a wrong decode; one notice each time."""
+    import tempfile, mentions as M, opening as O, radiolog as R
+    now, sent = time.time() // 60 * 60, []
+    at = lambda ago: time.strftime(O.FORM, time.localtime(now - ago))
+    one = lambda call, grid, ago: {"time": at(ago), "from": call, "grid": grid}
+    f = R.Ft8Log.__new__(R.Ft8Log)
+    f.reporter = R.P.Reporter({"callsign": "EI0TST", "locator": "IO63AA"}, lambda d: None)
+    usual = [{"time": at(120 * k), "db": -4.0 + k % 3, "heard": k % 10 != 9} for k in range(720, 30, -1)]
+    beacon = lambda db: usual + [{"time": at(120 * k), "db": db, "heard": True} for k in range(29, 0, -1)]
+    why = lambda ft8=(), wspr=(), b=(): O.reasons(ft8, wspr, b, f.km, now)
+    ok = 200 < f.km("IO92") < O.FAR < f.km("JO22") < 900 and f.km("") is None
+    ok &= why([one("F1ABC", "JO22", 900)]) == [] and len(why([one("F1ABC", "JO22", 900), one("F1ABC", "JO22", 60)])) == 1         # a meteor; the real thing
+    ok &= len(why([one("F1ABC", "JO22", 900), one("PA0AAA", "JO21", 60)])) == 2 and len(why((), [one("F1ABC", "JO22", 900)])) == 1
+    ok &= why([one("F1ABC", "JO22", 4000), one("F1ABC", "JO22", 60)]) == [] and why([one("G1ABC", "IO92", 90)] * 3) == [] and why([one("VK1AA", "QF44", 90)] * 3) == []
+    ok &= why((), (), beacon(-1.0)) == [] and why((), (), beacon(9.0)) == ["the beacon GB3NGI is 12 dB stronger than usual"] and why((), (), beacon(9.0)[-60:]) == []
+    with tempfile.TemporaryDirectory() as d:
+        mail = M.Mail(d, lambda to, password, m: sent.append(m))
+        data = {"ft8": []}
+        o = O.Openings(R.OpeningLog(d), lambda: (data["ft8"], [], [], f.km), mail.note)
+        ok &= o.look(now) == []
+        data["ft8"] = [one("F1ABC", "JO22", 60), one("F1ABC", "JO22", 30)]
+        for k in range(30):                             # an hour: one notice
+            o.look(now + 60 * k)
+        ok &= len(o.state()["entries"]) == 1 and o.state()["now"] == ["F1ABC, JO22, %d km, in FT8" % f.km("JO22")]
+        O.Openings(R.OpeningLog(d), lambda: (data["ft8"], [], [], f.km), mail.note).look(now + 120)        # after a restart
+        ok &= len(M._read(mail.box, [])) == 1 and mail.state()["waiting"] == 0
+        M._write(mail.conf, {"to": "a@example.com", "password": M.protect("x")})
+        mail.step(now + 60)
+        ok &= len(sent) == 1 and sent[0]["Subject"] == "2 m is open" and "F1ABC" in sent[0].get_content() and M._read(mail.box, []) == []
+        mail.note("late", "")
+        mail.step(time.time() + M.SOON + 1)
+        ok &= len(sent) == 1
+    print("Openings of 2 m: %s" % ("OK" if ok else "WRONG"))
+    return ok
+
+
 SSB_KNOWN = ((-1000, 20), (640, 12), (0, 12), (1000, 8), (-370, 6))      # Hz off the channel, dB in 2.4 kHz
 
 
@@ -1452,7 +1489,7 @@ def password():
         check("may correct", [b'"edit": true' in ask("/api/status", **k)[1] for k in (dict(cookie=cookie), dict(cookie=cookie, via="192.168.0.7"), dict(port=out, cookie=guest))] == [True, False, False])
         check("text here", [ask("/api/text", "POST", b, cookie=cookie)[0] for b in ('{"id":"../x","text":"y"}', "[]", "", '{"id":1,"text":"y"}')] == [409, 400, 400, 400])
         check("guest start", [ask(x, "POST", port=out, cookie=guest)[0] for x in ("/api/start?gain=25", "/api/stop")] == [403] * 2)
-        check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital")] == [["entries", "furthest", "report"], ["entries"]])
+        check("lists for guests", [sorted(json.loads(ask("/api/" + x, port=out, cookie=guest)[1])) for x in ("wspr", "digital", "opening")] == [["entries", "furthest", "report"], ["entries"], ["entries", "now"]])
         check("satellite reports", [ask("/api/oscar", "POST", b, **k)[0] for b, k in (('{"id":"x","send":true}', dict(port=out, cookie=guest)), ('{"id":"x","send":true}', dict(cookie=cookie, via="100.64.0.9")),
                                     ('{"id":"x","send":true}', {}), ('{"id":"x","send":true}', dict(cookie=cookie)), ('{"id":"x","send":1}', dict(cookie=cookie)))] == [403, 403, 401, 409, 400]
               and json.loads(ask("/api/oscar", port=out, cookie=guest)[1]) == {"on": False, "entries": []})

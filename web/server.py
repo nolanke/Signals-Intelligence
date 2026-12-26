@@ -13,7 +13,7 @@ from urllib.parse import urlparse, parse_qs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-import export, isspass, mentions, radiolog as R             # noqa: E402
+import export, isspass, mentions, opening, radiolog as R             # noqa: E402
 import login as gate                                # noqa: E402
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("WEB_PORT", "8472"))
@@ -61,6 +61,7 @@ exporting = threading.Lock()                            # one at a time
 door = gate.Login(R.FOLDER)
 guests = gate.Login(R.FOLDER, "guest", "guest", "; Secure")     # of the public address
 mail = mentions.Mail(R.FOLDER)                          # sends nothing until run()
+opened = opening.Openings(log.openings, lambda: (log.ft8.newest(2000), log.wspr.newest(2000), log.beacon.newest(8000), log.ft8.km), mail.note)
 iss, sonate = isspass.Passes(R.FOLDER), isspass.Passes(R.FOLDER, which=isspass.SONATE)                          # downloads nothing until run()
 
 
@@ -314,6 +315,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"entries": log.wspr.newest(200), "furthest": log.wspr.furthest(), "report": log.wspr.net.state()})
         elif u.path == "/api/digital":                      # newest first
             self.send(200, {"entries": log.digital.newest(200)})
+        elif u.path == "/api/opening":                      # is 2 m open?
+            self.send(200, opened.state())
         elif u.path == "/api/cw":                           # newest first
             self.send(200, {"entries": log.cw.newest(200)})
         elif u.path == "/api/beacon":                       # GB3NGI, newest first, 24 hours
@@ -463,6 +466,7 @@ if __name__ == "__main__":
             print("Port %d is in use: no public address." % GUEST_PORT, file=sys.stderr)
     texts = R.Transcriber(log, found=mail.add)
     threading.Thread(target=mail.run, daemon=True).start()
+    threading.Thread(target=opened.run, daemon=True).start()
     threading.Thread(target=iss.run, daemon=True).start()
     threading.Thread(target=sonate.run, daemon=True).start()
     log.packets.oscar.up = {"ISS": iss.up, "SONATE-2": sonate.up}

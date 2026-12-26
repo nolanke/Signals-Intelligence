@@ -15,6 +15,7 @@ from email.message import EmailMessage
 SERVER = ("smtp.gmail.com", 587)
 LARGEST = 17 << 20                                          # bytes of sound in one email; Gmail takes 25 MB, encoded
 KEEP = 10 * 86400                                           # s: as long as the recordings
+SOON = 3 * 3600                                             # s: later, a notice of opening.py is of no use
 
 
 SPELL = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (
@@ -253,6 +254,10 @@ def message(to, parts):
     m = EmailMessage()
     m["From"] = m["To"] = to
     e = items[0]
+    if "note" in e:
+        m["Subject"] = e["note"]
+        m.set_content(e["text"])
+        return m
     m["Subject"] = "%s mentioned on %s, %s" % (" and ".join(e["terms"]), e["channel"], e["time"][:16]) if len(items) == 1 else \
         "%s mentioned in %d transmissions" % (", ".join(sorted({t for e in items for t in e["terms"]})), len(items))
     m.set_content("\n\n\n".join("%s: %s  %s  %.4f MHz  %s  %.0f s\n%s\n%s" % (
@@ -300,15 +305,23 @@ class Mail:
         self.new.set()
         return True
 
+    def note(self, subject, text):
+        """A short notice without a recording. Dropped if it cannot be sent within SOON."""
+        now = time.time()
+        with self.lock:
+            _write(self.box, _read(self.box, []) + [{"id": "note %.3f" % now, "note": subject, "text": text, "added": now}])
+        self.new.set()
+
     def step(self, now=None):
         """Sends what is waiting. Returns the seconds until the next try."""
         with self.lock:
             box = _read(self.box, [])
-        items = [e for e in box if (now or time.time()) - e["added"] < KEEP]
+        items = [e for e in box if (now or time.time()) - e["added"] < (SOON if "note" in e else KEEP)]
+        notes = [e for e in items if "note" in e]
         c = _read(self.conf, {})
         if not items or not c.get("password") or not c.get("to"):
             return 30                                       # the password may come at any time
-        parts = batch(self.folder, items, self.sound)
+        parts = [(notes[0], None)] if notes else batch(self.folder, items, self.sound)
         try:
             self.send(c["to"], unprotect(c["password"]), message(c["to"], parts))
         except smtplib.SMTPAuthenticationError:
@@ -319,7 +332,7 @@ class Mail:
             return 300
         done = {e["id"] for e, _ in parts}
         with self.lock:
-            _write(self.box, [e for e in _read(self.box, []) if e["id"] not in done and (now or time.time()) - e["added"] < KEEP])
+            _write(self.box, [e for e in _read(self.box, []) if e["id"] not in done and (now or time.time()) - e["added"] < (SOON if "note" in e else KEEP)])
         self.sent, self.error = self.sent + len(parts), None
         return 5 if len(parts) < len(items) else 30
 
@@ -336,7 +349,7 @@ class Mail:
     def state(self):
         """For the page, which others can see: no address."""
         c = _read(self.conf, {})
-        return {"what": list(self.watch), "ready": bool(c.get("password") and c.get("to")), "sent": self.sent, "waiting": len(_read(self.box, [])), "error": self.error}
+        return {"what": list(self.watch), "ready": bool(c.get("password") and c.get("to")), "sent": self.sent, "waiting": sum("note" not in e for e in _read(self.box, [])), "error": self.error}
 
 
 def setup(folder):
